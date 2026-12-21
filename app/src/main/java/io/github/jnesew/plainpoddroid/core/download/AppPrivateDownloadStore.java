@@ -65,9 +65,17 @@ public final class AppPrivateDownloadStore implements PlaybackDownloadStore {
         this.canonicalDirectory = this.directory.getCanonicalFile();
     }
 
+    private final java.util.Set<String> unpublished = new java.util.HashSet<>();
+
+    synchronized void setPublishing(String mediaId, boolean publishing) {
+        if (publishing) unpublished.add(opaqueKey(mediaId));
+        else unpublished.remove(opaqueKey(mediaId));
+    }
+
     @Override
-    public DownloadLookup lookup(String mediaId) throws IOException {
+    public synchronized DownloadLookup lookup(String mediaId) throws IOException {
         String key = opaqueKey(mediaId);
+        if (unpublished.contains(key)) return DownloadLookup.withoutFile(DownloadLookup.State.ABSENT);
         return lookupByKey(key);
     }
 
@@ -106,7 +114,7 @@ public final class AppPrivateDownloadStore implements PlaybackDownloadStore {
         String key = candidate.getName().substring(
                 0,
                 candidate.getName().length() - COMPLETE_SUFFIX.length());
-        return validateComplete(candidate, markerFile(key));
+        return !unpublished.contains(key) && validateComplete(candidate, markerFile(key));
     }
 
     @Override

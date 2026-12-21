@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.queue;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 import io.github.jnesew.plainpoddroid.core.catalog.PodcastContext;
 
@@ -8,7 +10,7 @@ import java.util.regex.Pattern;
 
 /** Bounded, URL-free episode metadata exposed by the durable queue boundary. */
 public final class EpisodeQueueEntry {
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     private final PodcastContext podcast;
     private final String mediaId;

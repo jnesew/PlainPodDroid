@@ -1,11 +1,12 @@
 package io.github.jnesew.plainpoddroid.core.chapter;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -21,7 +22,7 @@ public final class ChapterLoadControllerTest {
     private static final Executor REJECT=task->{throw new RejectedExecutionException();};
 
     @Test public void doesNothingUntilExplicitLoadAndRetainsOnlyReadyDocument() throws Exception {
-        AtomicInteger requests=new AtomicInteger(); Queue worker=new Queue(); List<ChapterLoadController.State> states=new ArrayList<>();
+        AtomicInteger requests=new AtomicInteger(); ManualExecutor worker=new ManualExecutor(); List<ChapterLoadController.State> states=new ArrayList<>();
         ChapterLoadController controller=controller(catalog(ID),requests,worker,DIRECT,states);
         assertEquals(0,requests.get()); assertEquals(ChapterLoadController.Phase.IDLE,controller.getState().getPhase());
         assertTrue(controller.load(ID)); assertTrue(controller.getState().isBusy());
@@ -63,7 +64,7 @@ public final class ChapterLoadControllerTest {
     }
 
     @Test public void closeBeforeQueuedWorkerPreventsPublisherContact() throws Exception {
-        AtomicInteger requests=new AtomicInteger(); Queue worker=new Queue(); Queue callbacks=new Queue();
+        AtomicInteger requests=new AtomicInteger(); ManualExecutor worker=new ManualExecutor(); ManualExecutor callbacks=new ManualExecutor();
         List<ChapterLoadController.State> states=new ArrayList<>();
         ChapterLoadController controller=controller(catalog(ID),requests,worker,callbacks,states);
         assertTrue(controller.load(ID)); controller.close(); worker.runAll(); callbacks.runAll();
@@ -72,7 +73,7 @@ public final class ChapterLoadControllerTest {
     }
 
     @Test public void resetSuppressesOldCompletionCallback() throws Exception {
-        AtomicInteger requests=new AtomicInteger(); Queue callbacks=new Queue();
+        AtomicInteger requests=new AtomicInteger(); ManualExecutor callbacks=new ManualExecutor();
         List<ChapterLoadController.State> states=new ArrayList<>();
         ChapterLoadController controller=controller(catalog(ID),requests,DIRECT,callbacks,states);
         assertTrue(controller.load(ID)); assertTrue(controller.reset()); callbacks.runAll();
@@ -106,10 +107,5 @@ public final class ChapterLoadControllerTest {
         };
         return new ChapterLoadController(new EpisodeChapterCoordinator(catalog,new BoundedChapterAcquirer(transport)),
                 worker,callbacks,states::add);
-    }
-    private static final class Queue implements Executor {
-        final ArrayDeque<Runnable> tasks=new ArrayDeque<>();
-        @Override public void execute(Runnable task){tasks.add(task);}
-        void runAll(){while(!tasks.isEmpty()){tasks.removeFirst().run();}}
     }
 }

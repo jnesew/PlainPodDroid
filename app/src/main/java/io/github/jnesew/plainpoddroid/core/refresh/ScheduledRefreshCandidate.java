@@ -3,6 +3,8 @@ package io.github.jnesew.plainpoddroid.core.refresh;
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 public final class ScheduledRefreshCandidate {
+    private final long loginRevision;
+    public long loginRevision() { return loginRevision; }
     private final long subscriptionId;
     private final long updatedAtMillis;
     private final int consecutiveFailures;
@@ -13,6 +15,12 @@ public final class ScheduledRefreshCandidate {
             long updatedAtMillis,
             int consecutiveFailures,
             long lastAttemptAtMillis) {
+        this(subscriptionId, updatedAtMillis, consecutiveFailures, lastAttemptAtMillis, 0L);
+    }
+
+    public ScheduledRefreshCandidate(long subscriptionId, long updatedAtMillis, int consecutiveFailures, long lastAttemptAtMillis,
+            long loginRevision) {
+        this.loginRevision = loginRevision;
         if (subscriptionId < 1L || updatedAtMillis < 0L || lastAttemptAtMillis < 0L
                 || consecutiveFailures < 0
                 || consecutiveFailures > SecurityLimits.MAX_CONSECUTIVE_REFRESH_FAILURES

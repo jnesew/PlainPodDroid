@@ -112,7 +112,43 @@ public final class BasicHttpAuthenticationTest {
         }
     }
 
+    @Test public void replacementOrChangedAudioOwnerCannotAuthorizeAnEarlierChallenge() throws Exception {
+        for (boolean audio : new boolean[]{false, true}) {
+            Provider provider = new Provider(login("user", "password"));
+            var source = CanonicalHttpsUrl.parse(audio ? AUDIO : FEED);
+            var request = new Request.Builder().url(source.toString()).build();
+            List<Request> sent = new ArrayList<>();
+            assertThrows(FeedLoginException.class, () -> BasicHttpAuthentication.execute(request, next -> {
+                sent.add(next);
+                if (audio) provider.owner++; else provider.revision++;
+                return response(next, 401, "Basic realm=\"members\"");
+            }, provider, source, audio, null, new io.github.jnesew.plainpoddroid.core.auth.LoginAttempt()));
+            assertEquals(1, sent.size());
+            assertNull(sent.get(0).header("Authorization"));
+            assertTrue(provider.challenges.isEmpty());
+            assertFalse(provider.blocked);
+        }
+    }
+
+    @Test public void reSavingSameLoginDuringRetryProtectsNewRevision() throws Exception {
+        Provider provider = new Provider(login("user", "password"));
+        var source = CanonicalHttpsUrl.parse(FEED);
+        var request = new Request.Builder().url(FEED).build();
+        assertThrows(FeedLoginException.class, () -> BasicHttpAuthentication.execute(request, next -> {
+            if (next.header("Authorization") != null) provider.revision++;
+            return response(next, 401, "Basic realm=\"members\"");
+        }, provider, source, false, null, new io.github.jnesew.plainpoddroid.core.auth.LoginAttempt()));
+        assertEquals(1L, provider.revision);
+        assertTrue(provider.challenges.isEmpty());
+        assertFalse(provider.blocked);
+    }
+
     private static final class Provider implements FeedLoginProvider {
+        long owner = 1, revision;
+        public Ticket ticket(CanonicalHttpsUrl original, boolean audio) throws FeedLoginException {
+            if (blocked) throw new FeedLoginException();
+            return new Ticket(owner, revision);
+        }
         final List<String> challenges=new ArrayList<>();
         public void noteBasicChallenge(CanonicalHttpsUrl source,boolean audio){challenges.add(source.toString()+":"+audio);}
         BasicFeedLogin login; boolean blocked; final List<String> sources = new ArrayList<>();

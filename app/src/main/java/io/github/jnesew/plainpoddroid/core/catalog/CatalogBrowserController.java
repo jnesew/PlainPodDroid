@@ -267,7 +267,8 @@ public final class CatalogBrowserController implements AutoCloseable {
         final CatalogBrowseQuery requested;
         final State nextState;
         synchronized (lock) {
-            if (closed || state.phase != Phase.EPISODES_READY || !state.hasMore) {
+            if (closed || state.phase != Phase.EPISODES_READY || !state.hasMore
+                    || state.episodes.size() >= SecurityLimits.CATALOG_BROWSE_VISIBLE_EPISODE_LIMIT) {
                 return false;
             }
             generation++;
@@ -338,11 +339,11 @@ public final class CatalogBrowserController implements AutoCloseable {
             if (closed || generation != requestGeneration) return;
         }
         try {
-            CatalogEpisodePage page = store.listEpisodes(
-                    subscriptionId,
-                    offset,
-                    SecurityLimits.CATALOG_BROWSE_PAGE_SIZE,
-                    requested);
+            // Reload the bounded visible window as one snapshot. Refreshes, local edits
+            // and order changes can all move rows across a previously displayed boundary.
+            int limit = Math.min(SecurityLimits.CATALOG_BROWSE_VISIBLE_EPISODE_LIMIT,
+                    offset + SecurityLimits.CATALOG_BROWSE_PAGE_SIZE);
+            CatalogEpisodePage page = store.listEpisodes(subscriptionId, 0, limit, requested);
             callbackExecutor.execute(
                     () -> completeEpisodes(requestGeneration, page, append));
         } catch (IOException exception) {
@@ -383,14 +384,11 @@ public final class CatalogBrowserController implements AutoCloseable {
                     || generation != requestGeneration
                     || state.phase != expected
                     || state.selectedSubscriptionId != page.getSubscriptionId()
-                    || (append && page.getOffset() != state.episodes.size())
-                    || (!append && page.getOffset() != 0)) {
+                    || page.getOffset() != 0) {
                 return;
             }
-            List<CatalogEpisodeSummary> episodes = append
-                    ? concatenate(state.episodes, page.getEpisodes())
-                    : page.getEpisodes();
-            if (!append) displayedSnapshotGeneration = page.getSnapshotGeneration();
+            List<CatalogEpisodeSummary> episodes = page.getEpisodes();
+            displayedSnapshotGeneration = page.getSnapshotGeneration();
             nextState = new State(
                     Phase.EPISODES_READY,
                     Failure.NONE,
@@ -457,18 +455,6 @@ public final class CatalogBrowserController implements AutoCloseable {
         return phase == Phase.LOADING_SUBSCRIPTIONS
                 || phase == Phase.LOADING_EPISODES
                 || phase == Phase.LOADING_MORE;
-    }
-
-    private static List<CatalogEpisodeSummary> concatenate(
-            List<CatalogEpisodeSummary> first,
-            List<CatalogEpisodeSummary> second) {
-        if (first.size() + second.size() > SecurityLimits.MAX_EPISODES_PER_SUBSCRIPTION) {
-            throw new IllegalArgumentException("Catalog browse result exceeded its bound.");
-        }
-        List<CatalogEpisodeSummary> result = new ArrayList<>(first.size() + second.size());
-        result.addAll(first);
-        result.addAll(second);
-        return result;
     }
 
     private static State state(Phase phase, Failure failure) {

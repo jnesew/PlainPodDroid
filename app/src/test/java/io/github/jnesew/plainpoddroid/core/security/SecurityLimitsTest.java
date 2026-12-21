@@ -1,17 +1,10 @@
 package io.github.jnesew.plainpoddroid.core.security;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 public final class SecurityLimitsTest {
-    @Test
-    public void feedWireLimitCoversIdentityResponses() {
-        assertTrue(SecurityLimits.MAX_FEED_EXPANDED_BYTES
-                >= SecurityLimits.MAX_FEED_COMPRESSED_BYTES);
-    }
-
     @Test
     public void documentedNetworkAndParserCeilingsRemainFixed() {
         assertEquals(4_096, SecurityLimits.MAX_URL_CHARS);

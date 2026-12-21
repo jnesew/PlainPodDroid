@@ -2,11 +2,6 @@ package io.github.jnesew.plainpoddroid.core.security;
 
 import org.junit.Test;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -14,7 +9,7 @@ public final class PlaybackSleepTimerSourceContractTest {
     @Test
     public void serviceOwnsTransientMonotonicTimerAndReliableEpisodeBoundary()
             throws Exception {
-        String source = readSource("playback", "PlaybackService.java");
+        String source = SourceFileReader.javaSource("playback", "PlaybackService.java");
 
         assertTrue(source.contains("SleepTimerState sleepTimerState"));
         assertTrue(source.contains("SystemClock.elapsedRealtime()"));
@@ -34,7 +29,7 @@ public final class PlaybackSleepTimerSourceContractTest {
 
     @Test
     public void onlyApplicationUidReceivesAndExecutesTimerCommands() throws Exception {
-        String source = readSource("playback", "PlaybackSessionCallback.java");
+        String source = SourceFileReader.javaSource("playback", "PlaybackSessionCallback.java");
 
         assertTrue(source.contains("if (controller.getUid() == applicationUid)"));
         assertTrue(source.contains(".add(PlaybackSleepTimerCommands.armCommand())"));
@@ -47,7 +42,7 @@ public final class PlaybackSleepTimerSourceContractTest {
 
     @Test
     public void activityUsesAllowlistedOptionsAndExplicitActions() throws Exception {
-        String source = readSource("ui", "PlaybackPanel.java");
+        String source = SourceFileReader.javaSource("ui", "PlaybackPanel.java");
 
         assertTrue(source.contains("SleepTimerOption.values()"));
         assertTrue(source.contains("playbackSleepTimerSetButton.setOnClickListener("));
@@ -60,7 +55,7 @@ public final class PlaybackSleepTimerSourceContractTest {
 
     @Test
     public void commandCodecUsesNamespacedBoundedIntegerValues() throws Exception {
-        String source = readSource("playback", "PlaybackSleepTimerCommands.java");
+        String source = SourceFileReader.javaSource("playback", "PlaybackSleepTimerCommands.java");
 
         assertTrue(source.contains(
                 "io.github.jnesew.plainpoddroid.playback.sleep_timer."));
@@ -69,26 +64,5 @@ public final class PlaybackSleepTimerSourceContractTest {
         assertTrue(source.contains("remainingMillis > option.getDurationMillis()"));
         assertFalse(source.contains("Serializable"));
         assertFalse(source.contains("Parcelable"));
-    }
-
-    private static Path sourceRoot() throws IOException {
-        Path rootRelative = Path.of("app", "src", "main", "java", "io", "github",
-                "jnesew", "plainpoddroid");
-        if (Files.isDirectory(rootRelative)) {
-            return rootRelative;
-        }
-        Path appRelative = Path.of("src", "main", "java", "io", "github",
-                "jnesew", "plainpoddroid");
-        if (Files.isDirectory(appRelative)) {
-            return appRelative;
-        }
-        throw new IOException("Production source root was unavailable to the test.");
-    }
-
-    private static String readSource(String child, String fileName) throws IOException {
-        Path path = child == null
-                ? sourceRoot().resolve(fileName)
-                : sourceRoot().resolve(child).resolve(fileName);
-        return SourceFileReader.readString(path, StandardCharsets.UTF_8);
     }
 }

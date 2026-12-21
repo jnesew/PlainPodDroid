@@ -11,7 +11,6 @@ import io.github.jnesew.plainpoddroid.core.artwork.ArtworkTransport;
 import io.github.jnesew.plainpoddroid.core.chapter.BoundedChapterAcquirer;
 import io.github.jnesew.plainpoddroid.core.chapter.EpisodeChapterCoordinator;
 import io.github.jnesew.plainpoddroid.core.download.AppPrivateDownloadStore;
-import io.github.jnesew.plainpoddroid.core.download.EpisodeDownloadActions;
 import io.github.jnesew.plainpoddroid.core.download.AutomaticDownloadSettingsStore;
 import io.github.jnesew.plainpoddroid.core.download.AutomaticDownloadQueue;
 import io.github.jnesew.plainpoddroid.core.download.CompletedDownloadRetention;
@@ -137,7 +136,7 @@ public final class PlainPodDroidApplication extends Application {
                 episodeCatalogDatabase,episodeDownloadCoordinator,new PlaybackPrivacySettings(this)::isNeverStreamAudioEnabled,manualDownloads::refresh);
     }
 
-    private void scheduleAutomaticDownloadsAfterRefresh() {
+    void scheduleAutomaticDownloadsAfterRefresh() {
         AutomaticDownloadScheduler scheduler = automaticDownloadScheduler;
         if (scheduler != null) {
             try {
@@ -200,7 +199,7 @@ public final class PlainPodDroidApplication extends Application {
         return episodeCatalogDatabase;
     }
 
-    EpisodeDownloadActions getEpisodeDownloadActions() {
+    EpisodeDownloadCoordinator getEpisodeDownloadActions() {
         return episodeDownloadCoordinator;
     }
 

@@ -21,10 +21,11 @@ public final class EpisodeBatchRequestTest {
         assertEquals(1,new EpisodeBatchRequest(Collections.nCopies(100,id('a'))).mediaIds().size());
     }
     @Test public void backlogScopeRejectsUnboundedOrInvalidConfirmation() {
-        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(0,1,0,1));
-        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(1,0,0,1));
-        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(1,1,-1,1));
-        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(1,1,0,Integer.MAX_VALUE));
-        assertEquals(0,new PodcastPlayedBatch(1,1,0,0).count());
+        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(0,1,0,List.of()));
+        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(1,0,0,List.of()));
+        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(1,1,-1,List.of()));
+        assertThrows(IllegalArgumentException.class,()->new PodcastPlayedBatch(1,1,0,Collections.nCopies(io.github.jnesew.plainpoddroid.core.security.SecurityLimits.MAX_EPISODES_PER_SUBSCRIPTION+1,id('a'))));
+        assertThrows(IllegalArgumentException.class, () -> new PodcastPlayedBatch(1,1,0,List.of("bad")));
+        assertEquals(0,new PodcastPlayedBatch(1,1,0,List.of()).count());
     }
 }

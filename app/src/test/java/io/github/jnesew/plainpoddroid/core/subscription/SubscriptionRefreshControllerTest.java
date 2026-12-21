@@ -1,9 +1,9 @@
 package io.github.jnesew.plainpoddroid.core.subscription;
 
-import java.util.ArrayDeque;
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -211,20 +211,4 @@ public final class SubscriptionRefreshControllerTest {
         }
     }
 
-    private static final class ManualExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private void runNext() {
-            tasks.remove().run();
-        }
-
-        private int size() {
-            return tasks.size();
-        }
-    }
 }

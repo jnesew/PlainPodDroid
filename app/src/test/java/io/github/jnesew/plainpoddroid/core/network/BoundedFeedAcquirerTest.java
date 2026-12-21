@@ -1,5 +1,8 @@
 package io.github.jnesew.plainpoddroid.core.network;
 
+import io.github.jnesew.plainpoddroid.core.network.ScriptedFeedTransport;
+import io.github.jnesew.plainpoddroid.core.network.ScriptedFeedTransport.FakeExchange;
+
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 import java.io.ByteArrayInputStream;
@@ -7,12 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Queue;
 import java.util.Random;
 import java.util.zip.GZIPOutputStream;
 
@@ -32,7 +30,7 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void acquiresCanonicalFeedAndClosesExchange() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange response = response(200, RSS);
         response.headers.put("Content-Type", "application/rss+xml; charset=utf-8");
         response.headers.put("Content-Length", Integer.toString(RSS.length));
@@ -51,7 +49,7 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void resolvesAndRevalidatesRelativeRedirects() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange redirect = response(302, new byte[0]);
         redirect.headers.put("Location", "../new/feed.xml#publisher-fragment");
         transport.add("https://one.example/old/feed.xml?token=secret", redirect);
@@ -68,7 +66,7 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void rejectsDowngradeLoopAndSixthRedirect() throws Exception {
-        FakeTransport downgrade = new FakeTransport();
+        ScriptedFeedTransport downgrade = new ScriptedFeedTransport();
         FakeExchange downgradeResponse = response(301, new byte[0]);
         downgradeResponse.headers.put("Location", "http://private.example/feed");
         downgrade.add("https://start.example/feed", downgradeResponse);
@@ -77,13 +75,13 @@ public final class BoundedFeedAcquirerTest {
                 "https://start.example/feed",
                 NetworkPolicyException.Reason.HTTPS_REQUIRED);
 
-        FakeTransport loop = new FakeTransport();
+        ScriptedFeedTransport loop = new ScriptedFeedTransport();
         FakeExchange loopResponse = response(302, new byte[0]);
         loopResponse.headers.put("Location", "/feed");
         loop.add("https://feeds.example/feed", loopResponse);
         assertReason(loop, FeedAcquisitionException.Reason.REDIRECT_LOOP);
 
-        FakeTransport excessive = new FakeTransport();
+        ScriptedFeedTransport excessive = new ScriptedFeedTransport();
         for (int index = 0; index <= SecurityLimits.MAX_REDIRECTS; index++) {
             FakeExchange hop = response(302, new byte[0]);
             hop.headers.put("Location", "/" + (index + 1));
@@ -96,7 +94,7 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void rejectsInvalidRedirectWithoutLeakingLocation() {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange response = response(302, new byte[0]);
         response.headers.put("Location", "https://user:super-secret@next.example/feed");
         transport.add("https://start.example/feed?token=hidden", response);
@@ -113,19 +111,19 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void rejectsUnsupportedResponseMetadataBeforeReadingBody() {
-        FakeTransport typeTransport = new FakeTransport();
+        ScriptedFeedTransport typeTransport = new ScriptedFeedTransport();
         FakeExchange type = response(200, RSS);
         type.headers.put("Content-Type", "text/html");
         typeTransport.add("https://feeds.example/feed", type);
         assertReason(typeTransport, FeedAcquisitionException.Reason.UNSUPPORTED_CONTENT_TYPE);
 
-        FakeTransport encodingTransport = new FakeTransport();
+        ScriptedFeedTransport encodingTransport = new ScriptedFeedTransport();
         FakeExchange encoding = response(200, RSS);
         encoding.headers.put("Content-Encoding", "br");
         encodingTransport.add("https://feeds.example/feed", encoding);
         assertReason(encodingTransport, FeedAcquisitionException.Reason.UNSUPPORTED_ENCODING);
 
-        FakeTransport lengthTransport = new FakeTransport();
+        ScriptedFeedTransport lengthTransport = new ScriptedFeedTransport();
         FailOnReadInputStream unread = new FailOnReadInputStream();
         FakeExchange length = new FakeExchange(200, unread);
         length.headers.put(
@@ -142,7 +140,7 @@ public final class BoundedFeedAcquirerTest {
         for (int index = 0; index < oversized.length; index++) {
             oversized[index] = ' ';
         }
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         transport.add("https://feeds.example/feed", response(200, oversized));
 
         assertReason(transport, FeedAcquisitionException.Reason.RAW_BODY_LIMIT);
@@ -150,7 +148,7 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void acceptsBoundedGzipAndRejectsExpansionBomb() throws Exception {
-        FakeTransport accepted = new FakeTransport();
+        ScriptedFeedTransport accepted = new ScriptedFeedTransport();
         FakeExchange good = response(200, gzip(RSS));
         good.headers.put("Content-Encoding", "gzip");
         accepted.add("https://feeds.example/feed", good);
@@ -168,7 +166,7 @@ public final class BoundedFeedAcquirerTest {
         assertTrue(compressed.length > SecurityLimits.FEED_RATIO_GRACE_BYTES);
         assertTrue(bombXml.length > compressed.length * SecurityLimits.MAX_FEED_EXPANSION_RATIO);
 
-        FakeTransport rejected = new FakeTransport();
+        ScriptedFeedTransport rejected = new ScriptedFeedTransport();
         FakeExchange bomb = response(200, compressed);
         bomb.headers.put("Content-Encoding", "gzip");
         rejected.add("https://feeds.example/feed", bomb);
@@ -177,13 +175,13 @@ public final class BoundedFeedAcquirerTest {
 
     @Test
     public void rejectsInvalidGzipAndRedactsHttpErrors() {
-        FakeTransport invalid = new FakeTransport();
+        ScriptedFeedTransport invalid = new ScriptedFeedTransport();
         FakeExchange broken = response(200, "not-gzip".getBytes(StandardCharsets.UTF_8));
         broken.headers.put("Content-Encoding", "gzip");
         invalid.add("https://feeds.example/feed", broken);
         assertReason(invalid, FeedAcquisitionException.Reason.INVALID_COMPRESSION);
 
-        FakeTransport status = new FakeTransport();
+        ScriptedFeedTransport status = new ScriptedFeedTransport();
         status.add("https://feeds.example/private?token=secret", response(503, RSS));
         FeedAcquisitionException exception = assertThrows(
                 FeedAcquisitionException.class,
@@ -199,7 +197,7 @@ public final class BoundedFeedAcquirerTest {
             throws Exception {
         String original = "https://start.example/feed?token=secret";
         String finalUrl = "https://final.example/feed";
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange redirect = response(302, new byte[0]);
         redirect.headers.put("Location", finalUrl);
         transport.add(original, redirect);
@@ -230,7 +228,7 @@ public final class BoundedFeedAcquirerTest {
         String original = "https://start.example/feed";
         String priorFinal = "https://prior.example/feed";
         String newFinal = "https://new.example/feed";
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange first = response(302, new byte[0]);
         first.headers.put("Location", priorFinal);
         transport.add(original, first);
@@ -261,11 +259,11 @@ public final class BoundedFeedAcquirerTest {
     @Test
     public void unsolicited304FailsAndUnsafeResponseValidatorsAreDiscarded()
             throws Exception {
-        FakeTransport unsolicited = new FakeTransport();
+        ScriptedFeedTransport unsolicited = new ScriptedFeedTransport();
         unsolicited.add("https://feeds.example/feed", response(304, new byte[0]));
         assertReason(unsolicited, FeedAcquisitionException.Reason.HTTP_STATUS);
 
-        FakeTransport unsafe = new FakeTransport();
+        ScriptedFeedTransport unsafe = new ScriptedFeedTransport();
         FakeExchange success = response(200, RSS);
         success.headers.put("ETag", "not-quoted\r\nInjected: value");
         success.headers.put("Last-Modified", "x".repeat(
@@ -279,7 +277,7 @@ public final class BoundedFeedAcquirerTest {
     }
 
     private static void assertReason(
-            FakeTransport transport,
+            ScriptedFeedTransport transport,
             FeedAcquisitionException.Reason reason) {
         FeedAcquisitionException exception = assertThrows(
                 FeedAcquisitionException.class,
@@ -289,7 +287,7 @@ public final class BoundedFeedAcquirerTest {
     }
 
     private static void assertNetworkReason(
-            FakeTransport transport,
+            ScriptedFeedTransport transport,
             String url,
             NetworkPolicyException.Reason reason) {
         NetworkPolicyException exception = assertThrows(
@@ -318,61 +316,6 @@ public final class BoundedFeedAcquirerTest {
             value.append(alphabet.charAt(random.nextInt(alphabet.length())));
         }
         return value.toString();
-    }
-
-    private static final class FakeTransport implements FeedTransport {
-        private final Map<String, Queue<FakeExchange>> responses = new HashMap<>();
-        private final List<String> requested = new ArrayList<>();
-        private final List<FeedRequestHeaders> requestHeaders = new ArrayList<>();
-
-        private void add(String url, FakeExchange response) {
-            responses.computeIfAbsent(url, ignored -> new ArrayDeque<>()).add(response);
-        }
-
-        @Override
-        public Exchange execute(CanonicalHttpsUrl url, FeedRequestHeaders headers)
-                throws IOException {
-            requested.add(url.toString());
-            requestHeaders.add(headers);
-            Queue<FakeExchange> queue = responses.get(url.toString());
-            if (queue == null || queue.isEmpty()) {
-                throw new IOException("No fake response for " + url.getOriginForDisplay());
-            }
-            return queue.remove();
-        }
-    }
-
-    private static final class FakeExchange implements FeedTransport.Exchange {
-        private final int status;
-        private final InputStream body;
-        private final Map<String, String> headers = new HashMap<>();
-        private boolean closed;
-
-        private FakeExchange(int status, InputStream body) {
-            this.status = status;
-            this.body = body;
-        }
-
-        @Override
-        public int getStatusCode() {
-            return status;
-        }
-
-        @Override
-        public String getHeader(String name) {
-            return headers.get(name);
-        }
-
-        @Override
-        public InputStream getBody() {
-            return body;
-        }
-
-        @Override
-        public void close() throws IOException {
-            closed = true;
-            body.close();
-        }
     }
 
     private static final class FailOnReadInputStream extends InputStream {

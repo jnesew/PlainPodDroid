@@ -28,6 +28,7 @@ signing/
 *.jks
 *.keystore
 *.p12
+*.lineage
 *.pfx
 *.pk8
 keystore.properties

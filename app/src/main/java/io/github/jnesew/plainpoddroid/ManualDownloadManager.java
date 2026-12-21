@@ -64,10 +64,14 @@ final class ManualDownloadManager {
         try{queue.cancelManualDownload(id);refreshOnWorker();}
         catch(IOException|RuntimeException e){publish(new Snapshot(snapshot.entries(),Error.STORAGE));}
     });}
-    void refresh(){worker.execute(this::refreshOnWorker);}
-    private void refreshOnWorker(){
+    void refresh(){
+        boolean purge = privacy.isNeverStreamAudioEnabled();
+        worker.execute(() -> refreshOnWorker(purge));
+    }
+    private void refreshOnWorker(){ refreshOnWorker(false); }
+    private void refreshOnWorker(boolean purge){
         try {
-            if(privacy.isNeverStreamAudioEnabled())queue.clearPendingManualDownloads();
+            if(purge || privacy.isNeverStreamAudioEnabled())queue.clearPendingManualDownloads();
             if(!storageAvailable)queue.failPendingManualDownloads(EpisodeDownloadException.Reason.STORAGE_FAILED);
             queue.clearCompletedManualDownloads();
             var entries=queue.listManualDownloads();

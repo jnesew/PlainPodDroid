@@ -79,15 +79,12 @@ Only `google()`, `mavenCentral()`, and `gradlePluginPortal()` in plugin manageme
 1. Read the upstream security and release notes from the official project.
 2. Update one dependency family at a time on a dedicated branch.
 3. Regenerate checksums/locks in the explicit metadata-writing mode; inspect every new artifact and origin.
-4. Run unit, lint, debug, and release builds. Record device scenarios for the
-   final integrated device pass during private development.
-5. Include the reviewed graph, origins, checksum/lock changes, runtime inventory
-   and verification results with the change. An unreviewed update or failing
-   automated gate is incomplete; a deferred device pass does not waive the
-   public-release acceptance gate.
-
-Agent authorization and integration rules are consolidated in the root
-`AGENTS.md`.
+4. Run unit tests, lint, debug and release builds. Document the device scenarios
+   affected by the change and test them before release.
+5. Include the reviewed graph, origins, checksum and lock changes, runtime
+   inventory and verification results with the change. Identify any device
+   tests that still need to run. Resolve review findings and failing automated
+   checks before accepting an update.
 
 ## References
 

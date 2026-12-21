@@ -51,8 +51,9 @@ public final class CatalogSql {
 
     private static final String PLAYED_BATCH_SCOPE = "WHERE subscription_id = ? AND played = 0 "
             + "AND first_seen_generation <= ? AND (CAST(? AS INTEGER) = 0 OR (published_at > 0 AND published_at < ?))";
-    public static final String COUNT_PODCAST_PLAYED_BATCH = "SELECT COUNT(*) FROM episodes " + PLAYED_BATCH_SCOPE;
-    public static final String MARK_PODCAST_PLAYED_BATCH = "UPDATE episodes SET played = 1, updated_at = ? " + PLAYED_BATCH_SCOPE;
+    public static final String LIST_PODCAST_PLAYED_BATCH = "SELECT media_id FROM episodes " + PLAYED_BATCH_SCOPE;
+    public static final String MARK_PODCAST_PLAYED_BATCH =
+            "UPDATE episodes SET played = 1, updated_at = ? WHERE subscription_id = ? AND media_id = ? AND played = 0";
     public static final String CREATE_PODCAST_PLAYBACK_SETTINGS = """
             CREATE TABLE podcast_playback_settings (
                 subscription_id INTEGER PRIMARY KEY REFERENCES subscriptions(id) ON DELETE CASCADE,
@@ -458,7 +459,12 @@ public final class CatalogSql {
                     + "WHERE subscription_id = ? AND auto_download_pending = 1";
     public static final String CLEAR_STALE_AUTO_DOWNLOAD_PENDING =
             "UPDATE episodes SET auto_download_pending = 0 "
-                    + "WHERE subscription_id = ? AND is_stale = 1";
+                    + "WHERE subscription_id = ? AND is_stale = 1 AND auto_download_pending = 1";
+    public static final String CREATE_PENDING_DOWNLOAD_INDEX = """
+            CREATE INDEX episodes_pending_download
+            ON episodes(auto_download_pending, created_at, media_id, subscription_id)
+            WHERE auto_download_pending = 1 AND downloaded = 0 AND auto_download_attempts < 3 AND is_stale = 0
+            """;
     public static final String LIST_AUTOMATIC_DOWNLOAD_CANDIDATES = """
             SELECT e.media_id FROM episodes AS e
             INNER JOIN subscriptions AS s ON s.id = e.subscription_id
@@ -682,7 +688,8 @@ public final class CatalogSql {
                 CREATE_EPISODE_QUEUE_POSITION_INDEX,
                 CREATE_DOWNLOAD_TIME_INDEX,
                 CREATE_SUBSCRIPTION_LOGINS, CREATE_AUDIO_OWNER_INDEX, CREATE_LISTENING_TIME_INDEX,
-                CREATE_PODCAST_PLAYBACK_SETTINGS, CREATE_MANUAL_DOWNLOADS, CREATE_MANUAL_DOWNLOAD_INDEX));
+                CREATE_PODCAST_PLAYBACK_SETTINGS, CREATE_MANUAL_DOWNLOADS, CREATE_MANUAL_DOWNLOAD_INDEX,
+                CREATE_PENDING_DOWNLOAD_INDEX));
     }
 
     public static List<String> migrateVersion1To2Statements() {
@@ -751,6 +758,10 @@ public final class CatalogSql {
     public static List<String> migrateVersion12To13Statements() {
         return List.of("ALTER TABLE episodes ADD COLUMN last_listened_at INTEGER NOT NULL DEFAULT 0 CHECK (last_listened_at >= 0)",
                 CREATE_LISTENING_TIME_INDEX);
+    }
+
+    public static List<String> migrateVersion15To16Statements() {
+        return List.of(CREATE_PENDING_DOWNLOAD_INDEX);
     }
 
     public static List<String> migrateVersion14To15Statements() {

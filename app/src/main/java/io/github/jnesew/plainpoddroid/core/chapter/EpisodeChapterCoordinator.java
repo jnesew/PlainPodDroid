@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.chapter;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import java.io.IOException;
 import java.util.Objects;
 
@@ -13,7 +15,7 @@ public final class EpisodeChapterCoordinator {
     }
 
     public PodcastChapterDocument load(String mediaId) throws IOException, ChapterParseException {
-        if (mediaId == null || !mediaId.matches("episode-[0-9a-f]{64}")) {
+        if (mediaId == null || !EpisodeIdentity.isValid(mediaId)) {
             throw new IllegalArgumentException("Invalid chapter episode ID.");
         }
         final EpisodeChapterTarget target;

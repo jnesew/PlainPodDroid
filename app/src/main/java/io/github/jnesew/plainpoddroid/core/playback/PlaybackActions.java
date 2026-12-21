@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.playback;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.episode.EpisodeDetails;
 import java.util.Objects;
 
@@ -92,7 +94,7 @@ public final class PlaybackActions {
 
     /** An absolute seek never selects another episode or starts playback. */
     public boolean seekCurrent(String selectedMediaId, long positionMillis) {
-        if (selectedMediaId == null || !selectedMediaId.matches("episode-[0-9a-f]{64}")
+        if (selectedMediaId == null || !EpisodeIdentity.isValid(selectedMediaId)
                 || !port.isConnected() || !port.hasCurrentItem() || !port.canSeekCurrent()
                 || !selectedMediaId.equals(port.currentMediaId())) return false;
         long duration = port.durationMillis();

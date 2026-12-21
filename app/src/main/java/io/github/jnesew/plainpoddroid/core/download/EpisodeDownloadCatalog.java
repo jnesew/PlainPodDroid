@@ -11,6 +11,20 @@ public interface EpisodeDownloadCatalog {
         return findEpisodeDownloadTarget(mediaId);
     }
 
+    @FunctionalInterface
+    interface CommitGuard {
+        void check() throws IOException;
+    }
+
+    /** Serialize the final eligibility check with cancellation and replacement. */
+    default boolean commitDownload(EpisodeDownloadTarget target, long bytes, CommitGuard guard)
+            throws IOException {
+        synchronized (this) {
+            guard.check();
+            return markEpisodeDownloadComplete(target, bytes);
+        }
+    }
+
     boolean markEpisodeDownloadComplete(EpisodeDownloadTarget target, long downloadedBytes)
             throws IOException;
 

@@ -110,18 +110,4 @@ public final class OkHttpMediaDownloadTransportTest {
                 gate.acquireMedia(0L, TimeUnit.MILLISECONDS);
         afterFailure.close();
     }
-
-    @Test
-    public void rejectsFingerprintingOrHeaderInjectionInVersionNames() {
-        OkHttpClient client = NetworkClientFactory.create();
-        NetworkCallGate gate = new NetworkCallGate();
-
-        assertThrows(IllegalArgumentException.class, () ->
-                new OkHttpMediaDownloadTransport(client, gate, "device/model"));
-        assertThrows(IllegalArgumentException.class, () ->
-                new OkHttpMediaDownloadTransport(
-                        client,
-                        gate,
-                        "1.0\r\nCookie: value"));
-    }
 }

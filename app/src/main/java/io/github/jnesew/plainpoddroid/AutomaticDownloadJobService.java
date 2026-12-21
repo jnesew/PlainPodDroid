@@ -25,6 +25,12 @@ public final class AutomaticDownloadJobService extends JobService {
         }
         return true;
     }
+    @Override public void onNetworkChanged(JobParameters parameters) {
+        synchronized (owner) {
+            var run = active.get(parameters.getJobId());
+            if (run != null && run.route != null) run.route.changed(parameters);
+        }
+    }
     @Override public boolean onStopJob(JobParameters parameters){
         synchronized(owner){stop(active.remove(parameters.getJobId()));}return true;
     }
@@ -34,15 +40,18 @@ public final class AutomaticDownloadJobService extends JobService {
         // finishes cleanup before a recreated service can claim another request.
         super.onDestroy();
     }
-    private static void stop(ActiveRun run){if(run!=null){run.stopped.set(true);if(run.future!=null)run.future.cancel(true);}}
+    private static void stop(ActiveRun run){if(run!=null){run.stopped.set(true);if(run.route!=null)run.route.revoke();if(run.future!=null)run.future.cancel(true);}}
     private void runJob(PlainPodDroidApplication app,ActiveRun run){
         boolean reschedule=false;
         try{
             if(run.parameters.getJobId()==ManualDownloadScheduler.JOB_ID)
-                reschedule=app.getManualDownloadRunner().run(run.stopped::get);
-            else {
-                boolean more=new AutomaticDownloadRunner(app.getAutomaticDownloadQueue(),app.getEpisodeDownloadActions())
-                        .run(()->run.stopped.get()||app.hasWaitingPlaybackDownload());
+                reschedule=app.getManualDownloadRunner().run(run.stopped::get, app::hasWaitingPlaybackDownload);
+            else try (JobNetwork route = run.route) {
+                var stack = route.open(app, app.getAutomaticDownloadSettings()::isUnmeteredOnly);
+                var coordinator = app.getEpisodeDownloadActions().forTransport(
+                        stack.newMediaDownloadTransport(BuildConfig.VERSION_NAME));
+                boolean more = new AutomaticDownloadRunner(app.getAutomaticDownloadQueue(), coordinator)
+                        .run(() -> run.stopped.get() || route.unavailable() || app.hasWaitingPlaybackDownload());
                 if(!run.stopped.get()&&more)reschedule=!app.getAutomaticDownloadScheduler().scheduleLater();
             }
         }catch(IOException|RuntimeException e){reschedule=true;}
@@ -54,6 +63,11 @@ public final class AutomaticDownloadJobService extends JobService {
     }
     private static final class ActiveRun {
         final JobParameters parameters;final AtomicBoolean stopped=new AtomicBoolean();Future<?> future;
-        ActiveRun(JobParameters parameters){this.parameters=parameters;}
+        final JobNetwork route;
+        ActiveRun(JobParameters parameters) {
+            this.parameters = parameters;
+            route = parameters.getJobId() == AutomaticDownloadScheduler.JOB_ID
+                    ? new JobNetwork(parameters) : null;
+        }
     }
 }

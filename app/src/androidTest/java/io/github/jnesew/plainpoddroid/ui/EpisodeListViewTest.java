@@ -44,7 +44,11 @@ public final class EpisodeListViewTest extends InstrumentationTestCase {
         list.add(new EpisodeListView.Row(ID, "Episode", "Metadata",null,false,false,-1,0,queue?0:-1),false,queue);
     }
     public void testBodyOnlyNavigates() {
-        getInstrumentation().runOnMainSync(()->{row(false);rows.findViewById(R.id.episode_row_body).performClick();
+        getInstrumentation().runOnMainSync(()->{row(false);
+            var body = rows.findViewById(R.id.episode_row_body);
+            assertTrue(body.isFocusable());
+            assertTrue(body.performClick());
+            assertTrue(rows.findViewById(R.id.episode_row_play).getContentDescription().toString().contains("Episode"));
             assertEquals(1,calls.size());assertEquals("open:"+ID,calls.get(0));});
     }
     public void testDistinctPlayControlOnlyPlays() {

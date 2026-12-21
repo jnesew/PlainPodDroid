@@ -30,6 +30,8 @@ public final class PlaybackProgressCoordinator {
     private CompletionMode lastCompletionMode;
     private long lastSubmittedElapsedMillis = NO_WRITE;
     private PlaybackProgressUpdate lastSubmittedUpdate;
+    private PlaybackProgressUpdate pendingWrite;
+    private boolean flushPending;
     private boolean closed;
     private String lastHistoryMediaId;
     private long lastHistoryElapsedMillis = NO_WRITE;
@@ -168,6 +170,7 @@ public final class PlaybackProgressCoordinator {
                 currentCompleted,
                 wallClockMillis);
         if (update.hasSameProgress(lastSubmittedUpdate)) {
+            if (force && pendingWrite == lastSubmittedUpdate) flushPending = true;
             return;
         }
         if (!force && lastSubmittedElapsedMillis != NO_WRITE
@@ -175,22 +178,56 @@ public final class PlaybackProgressCoordinator {
                 < SecurityLimits.PLAYBACK_PROGRESS_WRITE_INTERVAL_MILLIS) {
             return;
         }
+        // Publish before submission because the executor may run inline.
+        lastSubmittedUpdate = update;
+        pendingWrite = update;
+        flushPending = false;
+        lastSubmittedElapsedMillis = elapsedRealtimeMillis;
         try {
             executor.execute(() -> persist(update));
         } catch (RuntimeException exception) {
-            notifyFailure();
-            return;
+            failed(update);
         }
-        lastSubmittedUpdate = update;
-        lastSubmittedElapsedMillis = elapsedRealtimeMillis;
     }
 
     private void persist(PlaybackProgressUpdate update) {
         try {
             store.savePlaybackProgress(update);
+            synchronized (this) {
+                if (pendingWrite == update) pendingWrite = null;
+            }
         } catch (IOException | RuntimeException exception) {
-            notifyFailure();
+            // A pause or close can arrive before the queued write fails. Honor
+            // that flush once on the current worker, even after shutdown.
+            boolean retry;
+            synchronized (this) {
+                retry = pendingWrite == update && flushPending;
+                if (retry) {
+                    pendingWrite = null;
+                    flushPending = false;
+                }
+            }
+            if (retry) {
+                try {
+                    store.savePlaybackProgress(update);
+                    return;
+                } catch (IOException | RuntimeException ignored) {
+                    // Report the final failure below.
+                }
+            }
+            failed(update);
         }
+    }
+
+    private void failed(PlaybackProgressUpdate update) {
+        synchronized (this) {
+            if (lastSubmittedUpdate == update) {
+                lastSubmittedUpdate = null;
+                pendingWrite = null;
+                lastSubmittedElapsedMillis = NO_WRITE;
+            }
+        }
+        notifyFailure();
     }
 
     private void notifyFailure() {

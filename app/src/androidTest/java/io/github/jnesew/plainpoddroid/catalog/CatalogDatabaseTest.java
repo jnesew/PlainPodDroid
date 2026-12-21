@@ -107,7 +107,7 @@ public final class CatalogDatabaseTest extends InstrumentationTestCase {
         assertTrue(details.isFavorite()); assertTrue(details.isPlayed());
         assertTrue(details.isDownloaded()); assertEquals(60_000L, details.getPlaybackPositionMillis());
         assertEquals(id("a"), catalog.listQueue().get(0).getMediaId());
-        assertEquals(15, catalog.getReadableDatabase().getVersion());
+        assertEquals(16, catalog.getReadableDatabase().getVersion());
         assertEquals(0L, catalog.listDownloadedEpisodes(0, 10).episodes().get(0).completedAtMillis());
         assertEquals(0L, catalog.listDownloadedEpisodes(0, 10).episodes().get(0).downloadedBytes());
     }
@@ -272,6 +272,30 @@ public final class CatalogDatabaseTest extends InstrumentationTestCase {
         assertEquals("\"new\"",target.getValidators().getEtag());
     }
 
+    public void testEditingLoginInvalidatesFullResponseValidatorsAndFailureState() throws Exception {
+        var first = snapshot(item("one", "Original"));
+        var validators = io.github.jnesew.plainpoddroid.core.network.FeedValidators.of(
+                first.getFinalFeedUrl(), "\"old\"", "");
+        long id = catalog.addConfirmedSubscription(first, validators);
+        var target = catalog.findSubscriptionRefreshTarget(id);
+        var candidate = catalog.listScheduledRefreshCandidates().get(0);
+        catalog.savePodcastLogin(id, null);
+        assertTrue(catalog.findSubscriptionRefreshTarget(id).getValidators().isEmpty());
+        try {
+            catalog.refreshExistingSubscription(target, snapshot(item("one", "Late")), validators);
+            fail("Stale full response");
+        } catch (CatalogStorageException expected) { }
+        try {
+            catalog.recordUnmodifiedSubscription(target, validators);
+            fail("Stale conditional response");
+        } catch (CatalogStorageException expected) { }
+        assertFalse(catalog.recordScheduledRefreshFailure(candidate, 1, 100,
+                io.github.jnesew.plainpoddroid.core.refresh.ScheduledRefreshFailure.FETCH_FAILED));
+        assertEquals("Original", catalog.findDetails(first.getEpisodes().get(0).getMediaId()).getTitle());
+        catalog.refreshExistingSubscription(catalog.findSubscriptionRefreshTarget(id), first, validators);
+        assertEquals(target.getGeneration() + 1, catalog.findSubscriptionRefreshTarget(id).getGeneration());
+    }
+
     public void testFailedRefreshRollsBackMetadataMembershipAndGeneration() throws Exception {
         var validators=io.github.jnesew.plainpoddroid.core.network.FeedValidators.none();
         var first=snapshot(item("one","First")+item("two","Second"));long podcast=catalog.addConfirmedSubscription(first,validators);
@@ -301,6 +325,12 @@ public final class CatalogDatabaseTest extends InstrumentationTestCase {
         catalog.close(); catalog = new EpisodeCatalogDatabase(context);
         assertTrue(login.sameLogin(catalog.findFeedLogin(owner)));
         assertTrue(login.sameLogin(catalog.findAudioLogin(audio)));
+        var oldTicket = catalog.ticket(audio, true);
+        var oldTarget = catalog.findSubscriptionRefreshTarget(1);
+        catalog.savePodcastLogin(1, login);
+        assertFalse(oldTicket.equals(catalog.ticket(audio, true)));
+        assertTrue(catalog.findSubscriptionRefreshTarget(1).getValidators().isEmpty());
+        assertTrue(oldTarget.loginRevision() != catalog.findSubscriptionRefreshTarget(1).loginRevision());
         catalog.rejectLogin(audio, true, login);
         try { catalog.findAudioLogin(audio); fail("Rejected audio login must be suspended"); }
         catch (FeedLoginException expected) { }
@@ -447,6 +477,7 @@ public final class CatalogDatabaseTest extends InstrumentationTestCase {
         var all=catalog.preparePlayedBatch(1,null);assertEquals(2,all.count());
         db.execSQL("UPDATE subscriptions SET generation=2 WHERE id=1");seedEpisode(db,"d",1);
         db.execSQL("UPDATE episodes SET published_at=50,first_seen_generation=2 WHERE media_id=?",new Object[]{id("d")});
+        db.execSQL("UPDATE episodes SET published_at=99 WHERE media_id=?",new Object[]{id("b")});
         assertEquals(1,catalog.markPodcastPlayed(older));assertTrue(catalog.findDetails(id("a")).isPlayed());
         assertFalse(catalog.findDetails(id("b")).isPlayed());
         assertEquals(1,catalog.markPodcastPlayed(all));
@@ -467,6 +498,38 @@ public final class CatalogDatabaseTest extends InstrumentationTestCase {
         catalog.cancelManualDownload(id("b"));catalog.enqueueManualDownload(id("b"));
         catalog.finishManualDownload(retry,io.github.jnesew.plainpoddroid.core.download.EpisodeDownloadException.Reason.FETCH_FAILED);
         assertEquals(2,catalog.listManualDownloads().size());assertEquals(id("a"),catalog.claimManualDownload().mediaId());
+    }
+
+    public void testCancelledAttemptCannotCommitOrCleanUpItsReplacement() throws Exception {
+        SQLiteDatabase db = catalog.getWritableDatabase();
+        seedSubscription(db, 1);
+        seedEpisode(db, "a", 1);
+        String media = id("a");
+        catalog.enqueueManualDownload(media);
+        var old = catalog.claimManualDownload();
+        var target = catalog.findEpisodeDownloadTarget(media);
+        catalog.cancelManualDownload(media);
+        catalog.enqueueManualDownload(media);
+        try {
+            catalog.commitDownload(target, 100, () -> {
+                assertTrue(db.inTransaction());
+                if (!catalog.canRunManualDownload(old)) throw new java.io.IOException("Revoked");
+            });
+            fail("Cancelled attempt committed");
+        } catch (java.io.IOException expected) {
+            assertEquals("Revoked", expected.getMessage());
+        }
+        catalog.clearCompletedManualDownloads();
+        assertFalse(catalog.findEpisodeDownloadTarget(media).isDownloaded());
+        var next = catalog.claimManualDownload();
+        assertNotNull(next);
+        assertTrue(next.id() != old.id());
+        assertTrue(catalog.commitDownload(target, 100, () -> {
+            assertTrue(db.inTransaction());
+            assertTrue(catalog.canRunManualDownload(next));
+        }));
+        catalog.clearCompletedManualDownloads();
+        assertTrue(catalog.listManualDownloads().isEmpty());
     }
 
     public void testManualRetryFailureRollsBackAndArchiveRevokesExecution() throws Exception {
@@ -520,7 +583,7 @@ public final class CatalogDatabaseTest extends InstrumentationTestCase {
         assertEquals(2,catalog.queueBatch(group,true));
         assertEquals(java.util.List.of(id("c"),id("a"),id("d"),id("b")),queueIds());
     }
-    public void testQueueBatchFailureRollsBackEarlierNestedMutation()throws Exception {
+    public void testQueueBatchFailureRollsBackEarlierMutation()throws Exception {
         SQLiteDatabase db=catalog.getWritableDatabase();seedSubscription(db,1);seedEpisode(db,"a",1);seedEpisode(db,"b",1);
         catalog.append(id("b"));
         var group=new io.github.jnesew.plainpoddroid.core.episode.EpisodeBatchRequest(java.util.List.of(id("a"),id("c")));

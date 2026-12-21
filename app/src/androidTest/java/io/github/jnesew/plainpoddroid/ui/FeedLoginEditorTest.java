@@ -9,6 +9,29 @@ import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 
 @SuppressWarnings("deprecation")
 public final class FeedLoginEditorTest extends InstrumentationTestCase {
+    public void testChangingFeedClearsAllDraftFieldsAndDisablesLogin() throws Throwable {
+        runTestOnUiThread(() -> {
+            try {
+                var context = getInstrumentation().getTargetContext();
+                var input = new EditText(context);
+                var editor = new FeedLoginEditor(context, () -> {});
+                editor.bindSource(input, () -> {});
+                for (String replacement : new String[]{"https://feed.example/other", "https://other.example/rss"}) {
+                    input.setText("https://feed.example/rss");
+                    editor.findViewById(R.id.login_enabled).performClick();
+                    ((EditText) editor.findViewById(R.id.login_username)).setText("user");
+                    ((EditText) editor.findViewById(R.id.login_password)).setText("fixture");
+                    ((EditText) editor.findViewById(R.id.login_audio_scope)).setText("https://media.example/");
+                    assertNotNull(editor.read(CanonicalHttpsUrl.parse("https://feed.example/rss")));
+                    input.setText(replacement);
+                    assertNull(editor.read(CanonicalHttpsUrl.parse(replacement)));
+                    for (int field : new int[]{R.id.login_username, R.id.login_password, R.id.login_audio_scope})
+                        assertEquals("", ((EditText) editor.findViewById(field)).getText().toString());
+                }
+            } catch (Exception e) { throw new AssertionError(e); }
+        });
+    }
+
     public void testSavedLoginKeepsPasswordOutOfFieldsAndViewState() throws Throwable {
         runTestOnUiThread(() -> {
             try {

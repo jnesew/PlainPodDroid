@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.queue;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 import java.io.IOException;
@@ -105,7 +107,7 @@ public final class EpisodeQueueController implements AutoCloseable {
         }
     }
 
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     private final EpisodeQueueStore store;
     private final Executor workerExecutor;

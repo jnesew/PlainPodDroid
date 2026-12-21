@@ -4,7 +4,8 @@ Status: mandatory implementation defaults
 Version: `limits-0005`
 Date: 2026-10-24
 
-These are fail-closed ceilings, not UI recommendations. A limit change is security-sensitive and requires tests and a decision-record update.
+These limits fail closed. When changing a limit, update the decision record,
+document the rationale here and test both sides of the boundary.
 
 ## URL and origin policy
 
@@ -155,8 +156,8 @@ Every candidate URL passes the ordinary URL/origin policy. Import shows accepted
 
 SVG, GIF animation, remote fonts, data URLs, and inline XML artwork are rejected. Failed artwork never prevents feed/episode use.
 
-The user authorized the 20 MiB encoded cap on 2026-10-09. Dimension, pixel,
-redirect, public-DNS, timeout, format and expansion limits remain unchanged.
+Artwork must meet the 20 MiB encoded size limit as well as the dimension, pixel,
+redirect, public DNS, timeout, format and expansion limits.
 The UI samples covers to at most 512px and persists only decoded/re-encoded PNG
 thumbnails under app-private cache storage. SHA-256 filenames include target
 size; URLs/tokens are not stored. Writes use a temporary file and rename. Every

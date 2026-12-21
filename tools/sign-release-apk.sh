@@ -17,7 +17,8 @@ expected certificate SHA-256 (64 hex digits, optional colons). Passwords are
 prompted by apksigner. Existing output files are never overwritten.
 --check-only checks the unsigned release APK and alignment without using a key.
 Requires Linux, Bash 4+, GNU coreutils, Java 17, and the pinned Android SDK tools.
-See docs/BUILDING.md for build requirements and signing-helper context.
+From code 5, set PLAINPOD_HYBRID_JAVA_HOME and PLAINPOD_HYBRID_DIR.
+See docs/BUILDING.md for signing requirements.
 EOF
 }
 
@@ -95,7 +96,7 @@ badging=$("$aapt2" dump badging "$stage/input.apk") || fail 'Cannot read the APK
 package=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
 version_code=$(printf '%s\n' "$badging" | sed -n "s/^package: .* versionCode='\([0-9]*\)'.*/\1/p")
 [[ $package == io.github.jnesew.plainpoddroid ]] || fail 'Input must use the PlainPodDroid release package ID.'
-[[ $version_code =~ ^[1-9][0-9]*$ ]] || fail 'Input must have a positive versionCode.'
+[[ $version_code =~ ^[1-9][0-9]{0,9}$ ]] && (( version_code < 2100000000 )) || fail 'Input must have a positive versionCode.'
 grep -qx "minSdkVersion:'29'" <<< "$badging" || fail 'Expected minimum Android API 29.'
 if grep -q '^application-debuggable' <<< "$badging"; then
     fail 'Refusing a debuggable APK.'
@@ -112,13 +113,44 @@ if $check_only; then
     exit 0
 fi
 
+signer=("$apksigner")
+extra=()
+v3_range=()
+hybrid_check=()
+if (( version_code >= 5 )); then
+    hybrid_check=(python3 "$project_root/tools/release_tools.py" check-hybrid --sdk "$sdk"
+                  --code "$version_code" --cert-sha256 "$fingerprint")
+    [[ ${PLAINPOD_HYBRID_DIR:-} == /* ]] || fail 'Set PLAINPOD_HYBRID_DIR to an absolute private directory.'
+    dir=$(realpath -e -- "$PLAINPOD_HYBRID_DIR")
+    case "$dir" in "$project_root"|"$project_root"/*) fail 'Keep hybrid signing files outside this checkout.' ;; esac
+    [[ -d $dir && -O $dir ]] || fail 'Expected an owned hybrid signing directory.'
+    mode=$(stat -c '%a' -- "$dir")
+    (( (8#$mode & 077) == 0 )) || fail 'Use chmod 700 on the hybrid directory.'
+    extra=(--hybrid-min-sdk-version 37)
+    for role in classical pqc; do
+        for file in "$dir/$role.p12" "$dir/$role.lineage"; do
+            [[ -f $file && -r $file && -O $file && ! -L $file ]] || fail "Missing or unsafe $role signing material."
+            mode=$(stat -c '%a' -- "$file")
+            (( (8#$mode & 077) == 0 )) || fail 'Use chmod 600 on hybrid signing files.'
+        done
+        extra+=(--next-signer --hybrid-signer-role "$role" --signer-lineage "$dir/$role.lineage"
+                --ks "$dir/$role.p12" --ks-key-alias "ppodcast-$role")
+    done
+    "${hybrid_check[@]}" --source "$dir" || fail 'Hybrid policy or signing ancestry check failed.'
+    signer=(env "JAVA_HOME=$PLAINPOD_HYBRID_JAVA_HOME" "PATH=$PLAINPOD_HYBRID_JAVA_HOME/bin:$PATH"
+            "$sdk/build-tools/37.0.0/apksigner")
+    v3_range=(--max-sdk-version 36)
+fi
 printf 'Signing %s versionCode=%s; enter passwords at the SDK prompts.\n' "$package" "$version_code"
-"$apksigner" sign --ks "$keystore" --ks-key-alias "$alias" \
+"${signer[@]}" sign --ks "$keystore" --ks-key-alias "$alias" \
     --min-sdk-version 29 --debuggable-apk-permitted false \
     --v1-signing-enabled false --v2-signing-enabled true \
     --v3-signing-enabled true --v4-signing-enabled false \
-    --alignment-preserved true --in "$stage/aligned.apk" --out "$stage/signed.apk" || fail 'APK signing failed.'
-signed_info=$("$apksigner" verify --verbose --print-certs --min-sdk-version 29 "$stage/signed.apk") ||
+    "${extra[@]}" --alignment-preserved true --in "$stage/aligned.apk" --out "$stage/signed.apk" || fail 'APK signing failed.'
+if (( ${#hybrid_check[@]} )); then
+    "${hybrid_check[@]}" --source "$stage/signed.apk" || fail 'Hybrid APK signature verification failed.'
+fi
+signed_info=$("$apksigner" verify --verbose --print-certs --min-sdk-version 29 "${v3_range[@]}" "$stage/signed.apk") ||
     fail 'Signed APK signature verification failed.'
 grep -qx 'Verified using v3 scheme (APK Signature Scheme v3): true' <<< "$signed_info" ||
     fail 'APK Signature Scheme v3 did not verify.'

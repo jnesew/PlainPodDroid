@@ -87,7 +87,11 @@ leave out private feed links, passwords and other personal information.
 
 For security concerns, see [Security reporting](SECURITY.md).
 
-For building from source, see [Building](docs/BUILDING.md).
+## Development
+
+[Build and test from source](docs/BUILDING.md) with JDK 17 and the Gradle wrapper.
+The debug app installs alongside PPodcast and uses a separate library.
+For independent distribution, see [Developing a fork](docs/BUILDING.md#developing-a-fork).
 
 ## License
 

@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.playback;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 import java.util.Objects;
@@ -7,7 +9,7 @@ import java.util.regex.Pattern;
 
 /** Validated, URL-free state submitted to the app-private catalog. */
 public final class PlaybackProgressUpdate {
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     private final String mediaId;
     private final long positionMillis;

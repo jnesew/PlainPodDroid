@@ -1,5 +1,6 @@
 package io.github.jnesew.plainpoddroid.network;
 
+import io.github.jnesew.plainpoddroid.core.auth.LoginAttempt;
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 import io.github.jnesew.plainpoddroid.core.network.FeedRequestHeaders;
 import io.github.jnesew.plainpoddroid.core.network.FeedTransport;
@@ -15,9 +16,6 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 import io.github.jnesew.plainpoddroid.core.auth.FeedLoginProvider;
 import io.github.jnesew.plainpoddroid.core.auth.FeedLoginException;
-
-
-
 
 final class OkHttpFeedTransport implements FeedTransport {
     private static final String ACCEPT = "application/rss+xml, application/atom+xml, "
@@ -40,11 +38,17 @@ final class OkHttpFeedTransport implements FeedTransport {
         this.logins = Objects.requireNonNull(logins);
         this.client = Objects.requireNonNull(client, "client");
         this.callGate = Objects.requireNonNull(callGate, "callGate");
-        this.userAgent = staticUserAgent(versionName);
+        this.userAgent = UserAgent.forVersion(versionName);
     }
 
     @Override
     public Exchange execute(CanonicalHttpsUrl url, FeedRequestHeaders headers) throws IOException {
+        return execute(url, headers, new LoginAttempt());
+    }
+
+    @Override
+    public Exchange execute(CanonicalHttpsUrl url, FeedRequestHeaders headers,
+            LoginAttempt attempt) throws IOException {
         Objects.requireNonNull(url, "url");
         Objects.requireNonNull(headers, "headers");
         NetworkCallGate.Lease lease = callGate.acquireFeed();
@@ -65,17 +69,8 @@ final class OkHttpFeedTransport implements FeedTransport {
             }
             Request request = requestBuilder.build();
             CanonicalHttpsUrl original = headers.getOriginal() == null ? url : headers.getOriginal();
-            var login = headers.getLogin() == null ? logins.findFeedLogin(original) : headers.getLogin();
-            response = client.newCall(request).execute();
-            if (response.code() == 401 && headers.getLogin() == null) login = logins.findFeedLogin(original);
-            Request retry = BasicHttpAuthentication.retry(response, login, false);
-            if (retry != null) {
-                response.close(); response = null;
-                response = client.newCall(retry).execute();
-                if (response.code() == 401 || response.code() == 403)
-                    logins.rejectLogin(original, false, login);
-            }
-            if(BasicHttpAuthentication.basicChallenge(response)!=null)logins.noteBasicChallenge(original,false);
+            response = BasicHttpAuthentication.execute(request, next -> client.newCall(next).execute(),
+                    logins, original, false, headers.getLogin(), attempt);
             ResponseBody body = response.body();
             if (body != null) {
                 body.source().timeout().timeout(
@@ -93,14 +88,6 @@ final class OkHttpFeedTransport implements FeedTransport {
                     NetworkTransportException.Reason.REQUEST_FAILED,
                     "Feed network request failed.");
         }
-    }
-
-    private static String staticUserAgent(String versionName) {
-        Objects.requireNonNull(versionName, "versionName");
-        if (!versionName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
-            throw new IllegalArgumentException("Invalid application version for User-Agent.");
-        }
-        return "PlainPodDroid/" + versionName;
     }
 
     private static final class ResponseExchange implements Exchange {

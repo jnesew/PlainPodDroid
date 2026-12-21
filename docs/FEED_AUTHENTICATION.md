@@ -33,10 +33,18 @@ a Basic retry is bounded to one per hop, within the download transfer deadline.
 
 Pending preview credentials are revocable and memory-only and never placed in instance state,
 intents, URLs, diagnostics or public preview metadata. Cancel/close/input replacement revokes preview authority; an unstarted
-preview makes no request. Saved credentials are rechecked after a challenge
-before retrying, so removal during the initial request cannot authorize that
-retry. Explicit Subscribe saves
-credentials with the catalog transaction. Persist only authenticated ciphertext,
+preview makes no request. Changing the feed address clears the entire login
+draft, including the optional audio scope. Explicit Subscribe saves credentials
+with the catalog transaction.
+
+Each saved-login request tracks its original catalog owner and login revision
+across redirects. A supported challenge triggers a fresh check before decryption
+and retry. Saving or clearing a login invalidates previous attempts, even if the
+values are unchanged. It also clears feed validators. Late responses cannot
+replace the new login’s feed contents, mark it rejected or restore a login hint.
+Revision checks cannot recall a request already sent.
+
+Persist only authenticated ciphertext,
 using an app-specific Android Keystore AES-GCM key and fresh nonce. Bind ciphertext
 to the original subscription URL as associated data. Do not silently regenerate
 an unavailable key while reading existing ciphertext; report that login must be

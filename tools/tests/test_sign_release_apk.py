@@ -97,6 +97,7 @@ class SigningWorkflowTest(unittest.TestCase):
 
     def run_script(self, *args, config=None, terminal=True):
         env = os.environ.copy()
+        env.pop("PLAINPOD_HYBRID_DIR", None)
         env.update(ANDROID_SDK_ROOT=str(self.sdk), ANDROID_HOME="/wrong/sdk",
                    SIGN_TEST_CONFIG=json.dumps(config or {}), SIGN_TEST_AUDIT=str(self.audit))
         command = ["bash", str(self.script), *map(str, args)]
@@ -149,6 +150,12 @@ class SigningWorkflowTest(unittest.TestCase):
         self.assertEqual(b"unsigned-fixture", self.input.read_bytes())
         self.assertFalse(list(self.root.glob(".plainpoddroid-sign.*")))
         return output
+
+    def test_hybrid_versions_never_fall_back_to_legacy_signing(self):
+        for code in ("5", "6"):
+            self.assert_failure("PLAINPOD_HYBRID_DIR", config={"version": code})
+            self.assertFalse(self.output.exists())
+        self.assertFalse(any(args[0] == "sign" for tool, args in self.calls() if tool == "apksigner"))
 
     def test_success_preserves_input_and_verifies_before_publication(self):
         code, output = self.run_script(*self.signing_args())

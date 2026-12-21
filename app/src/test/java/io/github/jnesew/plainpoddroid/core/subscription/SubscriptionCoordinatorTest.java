@@ -1,5 +1,8 @@
 package io.github.jnesew.plainpoddroid.core.subscription;
 
+import io.github.jnesew.plainpoddroid.core.network.ScriptedFeedTransport;
+import io.github.jnesew.plainpoddroid.core.network.ScriptedFeedTransport.FakeExchange;
+
 import io.github.jnesew.plainpoddroid.core.catalog.CatalogSnapshot;
 import io.github.jnesew.plainpoddroid.core.catalog.EpisodeCatalogMapper;
 import io.github.jnesew.plainpoddroid.core.network.BoundedFeedAcquirer;
@@ -10,17 +13,13 @@ import io.github.jnesew.plainpoddroid.core.network.FeedValidators;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -53,7 +52,7 @@ public final class SubscriptionCoordinatorTest {
     @Test
     public void previewUsesValidatedOptionalArtworkWithoutSubscribing() throws Exception {
         String feed = new String(RSS, StandardCharsets.UTF_8);
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         transport.add("https://feeds.example/artwork", response(200,
                 feed.replace("<title>Publisher title</title>",
                         "<title>Publisher title</title><itunes:image href=\"https://images.example/cover?token=secret\" />")
@@ -78,7 +77,7 @@ public final class SubscriptionCoordinatorTest {
 
     @Test
     public void previewIsInMemoryRedactedAndConfirmationIsOneShot() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         transport.add(
                 "https://feeds.example/private?token=secret",
                 response(200, RSS));
@@ -119,7 +118,7 @@ public final class SubscriptionCoordinatorTest {
     @Test
     public void previewShowsRedirectOriginsButStoresTheOriginalUrlOnlyAfterConfirm()
             throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange redirect = response(302, new byte[0]);
         redirect.headers.put(
                 "Location",
@@ -151,7 +150,7 @@ public final class SubscriptionCoordinatorTest {
     @Test
     public void expiryDiscardAndForeignCoordinatorAllInvalidateConfirmation()
             throws Exception {
-        FakeTransport firstTransport = new FakeTransport();
+        ScriptedFeedTransport firstTransport = new ScriptedFeedTransport();
         firstTransport.add("https://feeds.example/one", response(200, RSS));
         firstTransport.add("https://feeds.example/two", response(200, RSS));
         firstTransport.add("https://feeds.example/three", response(200, RSS));
@@ -169,7 +168,7 @@ public final class SubscriptionCoordinatorTest {
 
         SubscriptionPreview foreign = first.preview("https://feeds.example/three");
         SubscriptionCoordinator second = coordinator(
-                new FakeTransport(),
+                new ScriptedFeedTransport(),
                 new FakeStore(),
                 clock,
                 8,
@@ -180,7 +179,7 @@ public final class SubscriptionCoordinatorTest {
 
     @Test
     public void pendingLimitFailsClosedUntilTheCandidateIsDiscarded() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         transport.add("https://feeds.example/one", response(200, RSS));
         transport.add("https://feeds.example/two", response(200, RSS));
         transport.add("https://feeds.example/three", response(200, RSS));
@@ -204,7 +203,7 @@ public final class SubscriptionCoordinatorTest {
 
     @Test
     public void unknownRefreshFailsBeforeAnyNetworkCall() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeStore store = new FakeStore();
         SubscriptionCoordinator coordinator = coordinator(transport, store, new AtomicLong(), 8, 10L);
 
@@ -222,7 +221,7 @@ public final class SubscriptionCoordinatorTest {
     @Test
     public void refreshChecksMembershipThenPreservesOriginalAcrossRedirect() throws Exception {
         String original = "https://feeds.example/stored?token=secret";
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange redirect = response(301, new byte[0]);
         redirect.headers.put("Location", "https://new.example/feed");
         transport.add(original, redirect);
@@ -282,10 +281,32 @@ public final class SubscriptionCoordinatorTest {
         assertEquals(1, store.refreshed.size());
     }
 
+    @Test public void batchSchedulesPendingDownloadsOnceEvenAfterPartialFailure() throws Exception {
+        String url = "https://feeds.example/refresh";
+        FakeStore store = new FakeStore();
+        store.refreshTargets.put(7L, CanonicalHttpsUrl.parse(url));
+        var transport = new ScriptedFeedTransport();
+        transport.add(url, response(200, RSS));
+        transport.add(url, response(200, RSS));
+        var calls = new AtomicLong();
+        var coordinator = new SubscriptionCoordinator(transport, store, calls::incrementAndGet);
+        try (var batch = coordinator.beginBatch()) {
+            batch.refresh(7);
+            batch.refresh(7);
+            assertThrows(SubscriptionRefreshException.class, () -> batch.refresh(8));
+            assertEquals(0, calls.get());
+        }
+        assertEquals(1, calls.get());
+        try (var batch = coordinator.beginBatch()) {
+            assertThrows(SubscriptionRefreshException.class, () -> batch.refresh(8));
+        }
+        assertEquals(1, calls.get());
+    }
+
     @Test public void jobBoundRefresherSharesOwnershipButUsesItsOwnTransportAndCompletionHook() throws Exception {
         String original = "https://feeds.example/stored?token=secret";
         FakeStore store = new FakeStore(); store.refreshTargets.put(7L, CanonicalHttpsUrl.parse(original));
-        FakeTransport ordinary = new FakeTransport(); ordinary.add(original, response(200, RSS));
+        ScriptedFeedTransport ordinary = new ScriptedFeedTransport(); ordinary.add(original, response(200, RSS));
         AtomicLong ordinaryCompletions = new AtomicLong(); AtomicLong jobCompletions = new AtomicLong();
         SubscriptionCoordinator coordinator = new SubscriptionCoordinator(ordinary, store, ordinaryCompletions::incrementAndGet);
         BlockingTransport bound = new BlockingTransport(original);
@@ -309,7 +330,7 @@ public final class SubscriptionCoordinatorTest {
 
     @Test
     public void refreshLookupFailureIsTypedAndMakesNoNetworkRequest() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeStore store = new FakeStore();
         store.failLookup = true;
         SubscriptionCoordinator coordinator = coordinator(
@@ -333,14 +354,14 @@ public final class SubscriptionCoordinatorTest {
     public void refreshFetchParseAndSaveFailuresAreTypedAndRedacted() throws Exception {
         String original = "https://feeds.example/stored?token=secret";
 
-        FakeTransport missingTransport = new FakeTransport();
+        ScriptedFeedTransport missingTransport = new ScriptedFeedTransport();
         FakeStore missingStore = new FakeStore();
         missingStore.refreshTargets.put(7L, CanonicalHttpsUrl.parse(original));
         assertRefreshFailure(
                 coordinator(missingTransport, missingStore, new AtomicLong(), 8, 10L),
                 SubscriptionRefreshException.Reason.FETCH_FAILED);
 
-        FakeTransport malformedTransport = new FakeTransport();
+        ScriptedFeedTransport malformedTransport = new ScriptedFeedTransport();
         malformedTransport.add(
                 original,
                 response(200, "<rss><channel>".getBytes(StandardCharsets.UTF_8)));
@@ -350,7 +371,7 @@ public final class SubscriptionCoordinatorTest {
                 coordinator(malformedTransport, malformedStore, new AtomicLong(), 8, 10L),
                 SubscriptionRefreshException.Reason.INVALID_FEED);
 
-        FakeTransport validTransport = new FakeTransport();
+        ScriptedFeedTransport validTransport = new ScriptedFeedTransport();
         validTransport.add(original, response(200, RSS));
         FakeStore failingStore = new FakeStore();
         failingStore.refreshTargets.put(7L, CanonicalHttpsUrl.parse(original));
@@ -364,7 +385,7 @@ public final class SubscriptionCoordinatorTest {
     public void conditional304RecordsSuccessWithoutRewritingCatalog() throws Exception {
         String original = "https://feeds.example/stored?token=secret";
         String finalUrl = "https://final.example/feed";
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange redirect = response(302, new byte[0]);
         redirect.headers.put("Location", finalUrl);
         transport.add(original, redirect);
@@ -399,7 +420,7 @@ public final class SubscriptionCoordinatorTest {
 
     @Test
     public void confirmationPersistsValidatorsFromThePreviewResponse() throws Exception {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeExchange response = response(200, RSS);
         response.headers.put("ETag", "W/\"preview\"");
         response.headers.put("Last-Modified", "Wed, 21 Oct 2015 07:28:00 GMT");
@@ -570,56 +591,4 @@ public final class SubscriptionCoordinatorTest {
         }
     }
 
-    private static final class FakeTransport implements FeedTransport {
-        private final Map<String, Queue<FakeExchange>> responses = new HashMap<>();
-        private final List<String> requested = new ArrayList<>();
-        private final List<FeedRequestHeaders> requestHeaders = new ArrayList<>();
-
-        private void add(String url, FakeExchange response) {
-            responses.computeIfAbsent(url, ignored -> new ArrayDeque<>()).add(response);
-        }
-
-        @Override
-        public Exchange execute(CanonicalHttpsUrl url, FeedRequestHeaders headers)
-                throws IOException {
-            requested.add(url.toString());
-            requestHeaders.add(headers);
-            Queue<FakeExchange> queue = responses.get(url.toString());
-            if (queue == null || queue.isEmpty()) {
-                throw new IOException("No fake response for " + url.getOriginForDisplay());
-            }
-            return queue.remove();
-        }
-    }
-
-    private static final class FakeExchange implements FeedTransport.Exchange {
-        private final int status;
-        private final InputStream body;
-        private final Map<String, String> headers = new HashMap<>();
-
-        private FakeExchange(int status, InputStream body) {
-            this.status = status;
-            this.body = body;
-        }
-
-        @Override
-        public int getStatusCode() {
-            return status;
-        }
-
-        @Override
-        public String getHeader(String name) {
-            return headers.get(name);
-        }
-
-        @Override
-        public InputStream getBody() {
-            return body;
-        }
-
-        @Override
-        public void close() throws IOException {
-            body.close();
-        }
-    }
 }

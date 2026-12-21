@@ -12,7 +12,6 @@ import io.github.jnesew.plainpoddroid.artwork.BackgroundArtworkPreparer;
 import io.github.jnesew.plainpoddroid.core.artwork.BoundedArtworkAcquirer;
 import io.github.jnesew.plainpoddroid.core.download.AutomaticDownloadRunner;
 import io.github.jnesew.plainpoddroid.core.download.EpisodeDownloadActions;
-import io.github.jnesew.plainpoddroid.core.download.EpisodeDownloadCoordinator;
 import io.github.jnesew.plainpoddroid.core.download.EpisodeDownloadException;
 import io.github.jnesew.plainpoddroid.core.download.EpisodeDownloadResult;
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
@@ -175,9 +174,8 @@ public final class PreparationJobService extends JobService {
     private boolean downloadBatch(PlainPodDroidApplication app, Run run) throws IOException {
         int remaining = SecurityLimits.MAX_PREPARATION_DOWNLOADS - run.transfers;
         if (remaining <= 0) return !app.getAutomaticDownloadQueue().listAutomaticDownloadCandidates(1).isEmpty();
-        EpisodeDownloadActions coordinator = new EpisodeDownloadCoordinator(app.getLibraryCatalog(),
-                app.getPlaybackDownloadStore(), run.network.newMediaDownloadTransport(BuildConfig.VERSION_NAME),
-                app.getDownloadStorageSettings()::getQuotaBytes, app::isOfflineModeEnabled);
+        EpisodeDownloadActions coordinator = app.getEpisodeDownloadActions().forTransport(
+                run.network.newMediaDownloadTransport(BuildConfig.VERSION_NAME));
         EpisodeDownloadActions counted = new EpisodeDownloadActions() {
             @Override public EpisodeDownloadResult download(String id, BooleanSupplier cancelled) throws EpisodeDownloadException {
                 final boolean reserved;

@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.episode;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 import io.github.jnesew.plainpoddroid.core.catalog.PodcastContext;
@@ -9,7 +11,7 @@ import java.util.regex.Pattern;
 
 /** Bounded episode details; the optional page URL is never rendered as text. */
 public final class EpisodeDetails {
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     private final PodcastContext podcast;
     private final String mediaId;

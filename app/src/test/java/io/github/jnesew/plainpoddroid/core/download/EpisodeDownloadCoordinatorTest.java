@@ -308,6 +308,37 @@ public final class EpisodeDownloadCoordinatorTest {
         assertTrue(fixture.transport.requested.isEmpty());
     }
 
+    @Test public void jobAndForegroundCannotPublishTheSameFileConcurrently() throws Exception {
+        Fixture f = fixture(100L);
+        var target = target(1, "/episode.mp3", AUDIO.length, false);
+        f.catalog.target = target;
+        var jobTransport = new FakeTransport();
+        jobTransport.add(target.getAudioUrl().toString(), response(200, AUDIO)
+                .header("Content-Type", "audio/mpeg"));
+        f.catalog.atCommit = () -> {
+            var failure = assertThrows(EpisodeDownloadException.class,
+                    () -> f.coordinator.download(target.getMediaId(), () -> false));
+            assertEquals(EpisodeDownloadException.Reason.ALREADY_ACTIVE, failure.getReason());
+        };
+        f.coordinator.forTransport(jobTransport).download(target.getMediaId(), () -> false);
+        assertEquals(1, jobTransport.requested.size());
+        assertTrue(f.transport.requested.isEmpty());
+        assertEquals(DownloadLookup.State.COMPLETE, f.store.lookup(target.getMediaId()).getState());
+    }
+
+    @Test public void cancellationAtCommitDiscardsTheFileAndLeavesCatalogUntouched() throws Exception {
+        Fixture f = fixture(100L);
+        var target = target(1, "/episode.mp3", AUDIO.length, false);
+        f.catalog.target = target;
+        f.transport.add(target.getAudioUrl().toString(), response(200, AUDIO)
+                .header("Content-Type", "audio/mpeg"));
+        var failure = assertThrows(EpisodeDownloadException.class,
+                () -> f.coordinator.download(target.getMediaId(), () -> Thread.holdsLock(f.catalog)));
+        assertEquals(EpisodeDownloadException.Reason.CANCELLED, failure.getReason());
+        assertTrue(f.catalog.completedMediaIds.isEmpty());
+        assertEquals(DownloadLookup.State.ABSENT, f.store.lookup(target.getMediaId()).getState());
+    }
+
     @Test
     public void cancellationBeforeAndDuringTransferNeverCompletes() throws Exception {
         Fixture before = fixture(100L);
@@ -425,6 +456,12 @@ public final class EpisodeDownloadCoordinatorTest {
         EpisodeDownloadTarget target = target(2, "/episode.mp3", 5L, false);
         changed.catalog.target = target;
         changed.catalog.acceptCompletion = false;
+        changed.catalog.atCommit = () -> {
+            assertTrue(Thread.holdsLock(changed.catalog));
+            try {
+                assertEquals(DownloadLookup.State.ABSENT, changed.store.lookup(target.getMediaId()).getState());
+            } catch (IOException e) { throw new AssertionError(e); }
+        };
         changed.transport.add(target.getAudioUrl().toString(), response(200, AUDIO)
                 .header("Content-Type", "audio/mpeg")
                 .header("Content-Length", "5"));
@@ -655,6 +692,7 @@ public final class EpisodeDownloadCoordinatorTest {
         long completedBytes;
         private EpisodeDownloadTarget target;
         private IOException findFailure;
+        Runnable atCommit = () -> {};
         private boolean acceptCompletion = true;
         private boolean archived;
         private final List<String> completedMediaIds = new ArrayList<>();
@@ -677,6 +715,7 @@ public final class EpisodeDownloadCoordinatorTest {
 
         @Override
         public boolean markEpisodeDownloadComplete(EpisodeDownloadTarget completed, long downloadedBytes) {
+            atCommit.run();
             completedBytes = downloadedBytes;
             completedMediaIds.add(completed.getMediaId());
             return acceptCompletion;

@@ -38,7 +38,7 @@ public final class PlaybackProgressPolicyTest {
 
     @Test
     public void exactPercentageAndRemainingTimeBoundariesComplete() {
-        assertTrue(PlaybackProgressPolicy.isCompleted(380_000L, 400_000L));
+        assertTrue(PlaybackProgressPolicy.isCompleted(3_800_000L, 4_000_000L));
         assertTrue(PlaybackProgressPolicy.isCompleted(480_000L, 600_000L));
     }
 

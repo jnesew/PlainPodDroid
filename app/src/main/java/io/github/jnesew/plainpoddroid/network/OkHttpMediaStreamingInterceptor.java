@@ -1,6 +1,7 @@
 package io.github.jnesew.plainpoddroid.network;
 
 import io.github.jnesew.plainpoddroid.core.download.ProgressiveAudioPolicy;
+import io.github.jnesew.plainpoddroid.core.auth.LoginAttempt;
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 import io.github.jnesew.plainpoddroid.core.network.NetworkPolicyException;
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
@@ -23,9 +24,6 @@ import okio.Okio;
 import io.github.jnesew.plainpoddroid.core.auth.FeedLoginProvider;
 import io.github.jnesew.plainpoddroid.core.auth.FeedLoginException;
 
-
-
-
 /** Applies the feed/download network boundary to each progressive playback request. */
 final class OkHttpMediaStreamingInterceptor implements Interceptor {
     private static final String ACCEPT = "audio/*, application/octet-stream;q=0.5";
@@ -43,7 +41,7 @@ final class OkHttpMediaStreamingInterceptor implements Interceptor {
             FeedLoginProvider logins) {
         this.logins = Objects.requireNonNull(logins);
         this.callGate = Objects.requireNonNull(callGate, "callGate");
-        userAgent = staticUserAgent(versionName);
+        userAgent = UserAgent.forVersion(versionName);
     }
 
     @Override
@@ -62,17 +60,10 @@ final class OkHttpMediaStreamingInterceptor implements Interceptor {
             visited.add(current.toString());
             request = safeRequest(request, current);
 
+            var attempt = new LoginAttempt();
             for (int redirectCount = 0; ; redirectCount++) {
-                var login = logins.findAudioLogin(original);
-                response = chain.proceed(request);
-                if (response.code() == 401) login = logins.findAudioLogin(original);
-                Request retry = BasicHttpAuthentication.retry(response, login, true);
-                if (retry != null) {
-                    response.close(); response = null;
-                    response = chain.proceed(retry);
-                    if (response.code() == 401 || response.code() == 403) logins.rejectLogin(original, true, login);
-                }
-                if(BasicHttpAuthentication.basicChallenge(response)!=null)logins.noteBasicChallenge(original,true);
+                response = BasicHttpAuthentication.execute(request, chain::proceed, logins,
+                        original, true, null, attempt);
                 if (!isRedirect(response.code())) {
                     validateFinalResponse(current, response);
                     Response leased = withLease(response, lease);
@@ -269,11 +260,4 @@ final class OkHttpMediaStreamingInterceptor implements Interceptor {
                 || status == 307 || status == 308;
     }
 
-    private static String staticUserAgent(String versionName) {
-        Objects.requireNonNull(versionName, "versionName");
-        if (!versionName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
-            throw new IllegalArgumentException("Invalid application version for User-Agent.");
-        }
-        return "PlainPodDroid/" + versionName;
-    }
 }

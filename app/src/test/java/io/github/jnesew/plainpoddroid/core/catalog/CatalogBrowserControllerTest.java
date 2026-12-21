@@ -1,16 +1,15 @@
 package io.github.jnesew.plainpoddroid.core.catalog;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import org.junit.Test;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
-import java.util.concurrent.Executor;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -71,8 +70,8 @@ public final class CatalogBrowserControllerTest {
         fixture.callbacks.runNext();
         assertEquals(75, fixture.last().getEpisodes().size());
         assertFalse(fixture.last().hasMore());
-        assertEquals(List.of(0, 50), fixture.store.offsets);
-        assertEquals(List.of(50, 50), fixture.store.limits);
+        assertEquals(List.of(0, 0), fixture.store.offsets);
+        assertEquals(List.of(50, 100), fixture.store.limits);
     }
 
     @Test
@@ -103,7 +102,7 @@ public final class CatalogBrowserControllerTest {
         fixture.work.runNext();
         fixture.callbacks.runNext();
         assertEquals(query, fixture.store.queries.get(3));
-        assertEquals(50, (int) fixture.store.offsets.get(3));
+        assertEquals(0, (int) fixture.store.offsets.get(3));
     }
 
     @Test public void newerSearchDropsLateCompletionAndSkipsUnstartedSearches() {
@@ -236,13 +235,32 @@ public final class CatalogBrowserControllerTest {
         f.controller.acknowledgeViewed(); assertEquals(0, f.work.size());
     }
 
-    @Test public void aLaterAppendCannotAcknowledgeArrivalsBeyondTheFirstSnapshot() {
+    @Test public void changedSnapshotReloadsBeforeAcknowledgingNewArrivals() {
         Fixture f = fixture(75); f.store.snapshotGeneration = 7; readySubscriptions(f);
         f.controller.selectSubscription(1); f.callbacks.runNext(); f.work.runNext(); f.callbacks.runNext();
         f.store.snapshotGeneration = 8;
-        f.controller.loadMore(); f.callbacks.runNext(); f.work.runNext(); f.callbacks.runNext();
+        var rows = f.store.episodes.get(1L);
+        rows.add(0, CatalogBrowseModelTest.episode(100));
+        f.controller.loadMore(); f.callbacks.runNext(); f.work.runNext();
+        assertFalse(f.controller.acknowledgeViewed());
+        f.callbacks.runNext();
+        assertEquals(rows, f.controller.getState().getEpisodes());
         f.controller.acknowledgeViewed(); f.work.runNext(); f.callbacks.runNext();
-        assertEquals(List.of(7L), f.store.acknowledgements);
+        assertEquals(List.of(8L), f.store.acknowledgements);
+    }
+
+    @Test public void reorderedRowsWithinOneGenerationReplaceTheVisibleWindow() {
+        Fixture f = fixture(230); readySubscriptions(f);
+        f.controller.selectSubscription(1);
+        f.callbacks.runAll(); f.work.runAll(); f.callbacks.runAll();
+        var rows = f.store.episodes.get(1L);
+        Collections.reverse(rows);
+        for (int limit : new int[]{100, 150, 200}) {
+            assertTrue(f.controller.loadMore());
+            f.callbacks.runAll(); f.work.runAll(); f.callbacks.runAll();
+            assertEquals(rows.subList(0, limit), f.last().getEpisodes());
+        }
+        assertFalse(f.controller.loadMore());
     }
 
     @Test public void staleOrFailedPagesCannotBeAcknowledged() {
@@ -287,23 +305,6 @@ public final class CatalogBrowserControllerTest {
 
         private CatalogBrowserController.State last() {
             return states.get(states.size() - 1);
-        }
-    }
-
-    private static final class ManualExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private void runNext() {
-            tasks.remove().run();
-        }
-
-        private int size() {
-            return tasks.size();
         }
     }
 

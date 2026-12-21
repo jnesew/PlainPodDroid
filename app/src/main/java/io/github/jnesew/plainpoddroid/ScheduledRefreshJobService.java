@@ -48,11 +48,18 @@ public final class ScheduledRefreshJobService extends JobService {
         return true;
     }
 
+    @Override public void onNetworkChanged(JobParameters parameters) {
+        synchronized (owner) {
+            if (active != null) active.route.changed(parameters);
+        }
+    }
+
     @Override
     public boolean onStopJob(JobParameters parameters) {
         synchronized (owner) {
             if (active != null) {
                 active.stopRequested.set(true);
+                active.route.revoke();
                 active.future.cancel(true);
                 active = null;
             }
@@ -65,6 +72,7 @@ public final class ScheduledRefreshJobService extends JobService {
         synchronized (owner) {
             if (active != null) {
                 active.stopRequested.set(true);
+                active.route.revoke();
                 active.future.cancel(true);
                 active = null;
             }
@@ -80,22 +88,27 @@ public final class ScheduledRefreshJobService extends JobService {
             ActiveRun run,
             RefreshInterval startedInterval) {
         boolean platformReschedule = false;
-        try {
+        AtomicBoolean refreshed = new AtomicBoolean();
+        try (JobNetwork route = run.route) {
+            var stack = route.open(application, application.getAutomaticRefreshSettings()::isUnmeteredOnly);
+            var refresher = application.getSubscriptionCoordinator().refresherFor(
+                    stack.newFeedTransport(BuildConfig.VERSION_NAME), () -> refreshed.set(true));
             ScheduledRefreshRunner runner = new ScheduledRefreshRunner(
-                    application.getSubscriptionCoordinator(),
+                    refresher,
                     application.getScheduledRefreshStateStore());
             ScheduledRefreshRunResult result = runner.run(
                     startedInterval,
                     System.currentTimeMillis(),
-                    () -> run.stopRequested.get() || application.isOfflineModeEnabled());
+                    () -> run.stopRequested.get() || application.isOfflineModeEnabled() || route.unavailable());
             if (!run.stopRequested.get()) {
-                platformReschedule = !scheduleFollowingRun(application, result);
+                platformReschedule = result.isCancelled() || !scheduleFollowingRun(application, result);
             }
         } catch (IOException | RuntimeException exception) {
             if (!run.stopRequested.get()) {
                 platformReschedule = !scheduleFallback(application);
             }
         } finally {
+            if (refreshed.get()) application.scheduleAutomaticDownloadsAfterRefresh();
             synchronized (owner) {
                 if (active == run) {
                     active = null;
@@ -147,11 +160,13 @@ public final class ScheduledRefreshJobService extends JobService {
 
     private static final class ActiveRun {
         private final JobParameters parameters;
+        private final JobNetwork route;
         private final AtomicBoolean stopRequested = new AtomicBoolean();
         private Future<?> future;
 
         private ActiveRun(JobParameters parameters) {
             this.parameters = parameters;
+            route = new JobNetwork(parameters);
         }
     }
 }

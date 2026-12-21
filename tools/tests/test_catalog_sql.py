@@ -34,7 +34,7 @@ public final class SqlExport {
         for (var field : CatalogSql.class.getFields()) {
             if (field.getType() == String.class) emit(field.getName(), (String) field.get(null));
         }
-        for (int version = 1; version < 15; version++) {
+        for (int version = 1; version < 16; version++) {
             try {
                 var method = CatalogSql.class.getMethod("migrateVersion" + version
                         + "To" + (version + 1) + "Statements");
@@ -223,6 +223,22 @@ class CatalogSqlExecutionTest(unittest.TestCase):
             self.assertEqual(before,db.execute("SELECT * FROM episodes").fetchall())
             self.assertEqual([],db.execute("SELECT * FROM manual_download_requests").fetchall())
 
+    def test_pending_index_migration_preserves_rows_and_orders_eligible_work(self):
+        self.db.execute("DROP INDEX episodes_pending_download")
+        subscription(self.db)
+        self.db.execute("UPDATE subscriptions SET auto_download=1")
+        later = episode(self.db, "a", auto_download_pending=1, created_at=3)
+        first = episode(self.db, "b", auto_download_pending=1, created_at=2)
+        episode(self.db, "c", auto_download_pending=1, is_stale=1)
+        episode(self.db, "d", auto_download_pending=1, auto_download_attempts=3)
+        before = self.db.execute("SELECT * FROM episodes ORDER BY media_id").fetchall()
+        self.db.execute(self.sql["migration_15_0"])
+        self.assertEqual(before, self.db.execute("SELECT * FROM episodes ORDER BY media_id").fetchall())
+        query = self.sql["LIST_AUTOMATIC_DOWNLOAD_CANDIDATES"]
+        self.assertEqual([(first,), (later,)], self.db.execute(query, (10,)).fetchall())
+        self.db.execute("UPDATE episodes SET auto_download_pending=0")
+        self.assertEqual([], self.db.execute(query, (10,)).fetchall())
+
     def test_backlog_confirmation_excludes_late_arrivals_and_preserves_listening_state(self):
         subscription(self.db, 1); subscription(self.db, 2)
         self.db.execute("UPDATE subscriptions SET generation=2,seen_generation=1,has_episode_baseline=1")
@@ -232,10 +248,11 @@ class CatalogSqlExecutionTest(unittest.TestCase):
         c=episode(self.db, "c", published_at=0, first_seen_generation=1)
         d=episode(self.db, "d", podcast=2, published_at=50)
         scope=(1,2,0,0)
-        self.assertEqual(3,self.db.execute(self.sql["COUNT_PODCAST_PLAYED_BATCH"],scope).fetchone()[0])
+        ids = self.db.execute(self.sql["LIST_PODCAST_PLAYED_BATCH"], scope).fetchall()
+        self.assertEqual(3,len(ids))
         self.db.execute("UPDATE subscriptions SET generation=3 WHERE id=1")
         late=episode(self.db, "e", published_at=10, first_seen_generation=3)
-        self.assertEqual(3,self.db.execute(self.sql["MARK_PODCAST_PLAYED_BATCH"],(999,*scope)).rowcount)
+        self.assertEqual(3,self.db.executemany(self.sql["MARK_PODCAST_PLAYED_BATCH"],[(999,1,i) for i, in ids]).rowcount)
         states=dict(self.db.execute("SELECT media_id,played FROM episodes"))
         self.assertEqual({a:1,b:1,c:1,d:0,late:0},states)
         self.assertEqual((1234,500,1),self.db.execute("SELECT playback_position_ms,last_listened_at,favorite FROM episodes WHERE media_id=?",(a,)).fetchone())
@@ -247,8 +264,11 @@ class CatalogSqlExecutionTest(unittest.TestCase):
         b=episode(self.db, "b", published_at=200)
         c=episode(self.db, "c", published_at=0)
         d=episode(self.db, "d", published_at=50, played=1)
-        self.assertEqual(1,self.db.execute(self.sql["COUNT_PODCAST_PLAYED_BATCH"],(1,1,200,200)).fetchone()[0])
-        self.db.execute(self.sql["MARK_PODCAST_PLAYED_BATCH"],(999,1,1,200,200))
+        ids = self.db.execute(self.sql["LIST_PODCAST_PLAYED_BATCH"],(1,1,200,200)).fetchall()
+        self.assertEqual([(a,)], ids)
+        self.db.execute("UPDATE episodes SET published_at=150 WHERE media_id=?", (b,))
+        self.db.execute("UPDATE episodes SET published_at=300 WHERE media_id=?", (a,))
+        self.db.executemany(self.sql["MARK_PODCAST_PLAYED_BATCH"],[(999,1,i) for i, in ids])
         self.assertEqual({a:1,b:0,c:0,d:1},dict(self.db.execute("SELECT media_id,played FROM episodes")))
 
     def test_backlog_count_supports_android_text_bound_parameters(self):
@@ -258,8 +278,8 @@ class CatalogSqlExecutionTest(unittest.TestCase):
         for before, expected in ((0, 2), (200, 1)):
             args = (1, 1, before, before)
             for bound in (args, tuple(map(str, args))):
-                self.assertEqual(expected, self.db.execute(
-                    self.sql["COUNT_PODCAST_PLAYED_BATCH"], bound).fetchone()[0])
+                self.assertEqual(expected, len(self.db.execute(
+                    self.sql["LIST_PODCAST_PLAYED_BATCH"], bound).fetchall()))
 
     def test_speed_migration_does_not_invent_overrides_or_change_user_state(self):
         with sqlite3.connect(":memory:") as db:

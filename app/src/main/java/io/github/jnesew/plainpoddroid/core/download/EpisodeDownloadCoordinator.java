@@ -29,7 +29,7 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
     private final long maximumActiveNanos;
     private final LongSupplier nanoClock;
     private final BooleanSupplier offlineMode;
-    private final Set<String> activeMediaIds = new HashSet<>();
+    private final Set<String> activeMediaIds;
 
     public EpisodeDownloadCoordinator(
             EpisodeDownloadCatalog catalog,
@@ -102,6 +102,7 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
             MediaDownloadTransport transport, LongSupplier quotaBytesSupplier,
             long minimumQuotaBytes, long maximumActiveMillis, LongSupplier nanoClock,
             BooleanSupplier offlineMode) {
+        activeMediaIds = new HashSet<>();
         this.offlineMode = Objects.requireNonNull(offlineMode, "offlineMode");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.store = Objects.requireNonNull(store, "store");
@@ -118,6 +119,23 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
         }
         this.minimumQuotaBytes = minimumQuotaBytes;
         this.maximumActiveNanos = Math.multiplyExact(maximumActiveMillis, 1_000_000L);
+    }
+
+    /** Job-specific sockets share transfer ownership with foreground work. */
+    public EpisodeDownloadCoordinator forTransport(MediaDownloadTransport scoped) {
+        return new EpisodeDownloadCoordinator(this, scoped);
+    }
+
+    private EpisodeDownloadCoordinator(EpisodeDownloadCoordinator owner, MediaDownloadTransport scoped) {
+        transport = Objects.requireNonNull(scoped);
+        activeMediaIds = owner.activeMediaIds;
+        catalog = owner.catalog;
+        store = owner.store;
+        offlineMode = owner.offlineMode;
+        maximumActiveNanos = owner.maximumActiveNanos;
+        nanoClock = owner.nanoClock;
+        quotaBytesSupplier = owner.quotaBytesSupplier;
+        minimumQuotaBytes = owner.minimumQuotaBytes;
     }
 
     @Override
@@ -188,6 +206,17 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
         reconcileBeforeDownload(target);
         checkCancelled(cancellationRequested);
         long maximumWriteBytes = remainingWriteBytes();
+        store.setPublishing(mediaId, true);
+        try {
+            return publish(target, maximumWriteBytes, cancellationRequested);
+        } finally {
+            store.setPublishing(mediaId, false);
+        }
+    }
+
+    private EpisodeDownloadResult publish(EpisodeDownloadTarget target, long maximumWriteBytes,
+            BooleanSupplier cancellationRequested) throws EpisodeDownloadException {
+        String mediaId = target.getMediaId();
         long downloadedBytes;
         try {
             downloadedBytes = transfer(target, maximumWriteBytes, cancellationRequested);
@@ -201,8 +230,7 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
         }
 
         try {
-            checkCancelled(cancellationRequested);
-            if (!catalog.markEpisodeDownloadComplete(target, downloadedBytes)) {
+            if (!catalog.commitDownload(target, downloadedBytes, () -> checkCancelled(cancellationRequested))) {
                 throw failure(EpisodeDownloadException.Reason.TARGET_CHANGED,
                         "Episode changed while it was downloading.");
             }
@@ -273,9 +301,10 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
         visited.add(current.toString());
         long deadline = nanoClock.getAsLong() + maximumActiveNanos;
 
+        var attempt = new io.github.jnesew.plainpoddroid.core.auth.LoginAttempt();
         for (int redirectCount = 0; ; redirectCount++) {
             checkActive(cancellationRequested, deadline);
-            try (MediaDownloadTransport.Exchange exchange = transport.execute(current, target.getAudioUrl())) {
+            try (MediaDownloadTransport.Exchange exchange = transport.execute(current, target.getAudioUrl(), attempt)) {
                 int status = exchange.getStatusCode();
                 if (isRedirect(status)) {
                     if (redirectCount >= SecurityLimits.MAX_MEDIA_REDIRECTS) {
@@ -493,17 +522,18 @@ public final class EpisodeDownloadCoordinator implements EpisodeDownloadActions 
         }
     }
 
-    private synchronized void acquire(String mediaId) throws EpisodeDownloadException {
-        if (activeMediaIds.contains(mediaId)
-                || activeMediaIds.size() >= SecurityLimits.MAX_CONCURRENT_MEDIA_CALLS) {
-            throw failure(EpisodeDownloadException.Reason.ALREADY_ACTIVE,
-                    "Media transfer capacity is already in use.");
+    private void acquire(String mediaId) throws EpisodeDownloadException {
+        synchronized (activeMediaIds) {
+            if (activeMediaIds.size() >= SecurityLimits.MAX_CONCURRENT_MEDIA_CALLS
+                    || !activeMediaIds.add(mediaId)) {
+                throw failure(EpisodeDownloadException.Reason.ALREADY_ACTIVE,
+                        "Media transfer capacity is already in use.");
+            }
         }
-        activeMediaIds.add(mediaId);
     }
 
-    private synchronized void release(String mediaId) {
-        activeMediaIds.remove(mediaId);
+    private void release(String mediaId) {
+        synchronized (activeMediaIds) { activeMediaIds.remove(mediaId); }
     }
 
     private static void validateMediaId(String mediaId) throws EpisodeDownloadException {

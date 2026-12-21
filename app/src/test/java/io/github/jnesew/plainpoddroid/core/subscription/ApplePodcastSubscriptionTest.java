@@ -1,16 +1,14 @@
 package io.github.jnesew.plainpoddroid.core.subscription;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import io.github.jnesew.plainpoddroid.core.auth.BasicFeedLogin;
 import io.github.jnesew.plainpoddroid.core.catalog.CatalogSnapshot;
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 import io.github.jnesew.plainpoddroid.core.network.FeedTransport;
 import io.github.jnesew.plainpoddroid.core.network.FeedValidators;
-import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
-import java.util.concurrent.Executor;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -43,7 +41,7 @@ public final class ApplePodcastSubscriptionTest {
         fixture.afterLookup = fixture.controller::cancel;
         fixture.controller.startPreview(ApplePodcastResolverTest.APPLE);
         assertEquals(0, fixture.lookups);
-        fixture.work.run();
+        fixture.work.runNext();
         assertEquals(1, fixture.lookups); assertTrue(fixture.feedRequests.isEmpty());
         assertEquals(SubscriptionUiController.Phase.IDLE, fixture.controller.getState().getPhase());
         assertNull(fixture.store.saved);
@@ -55,10 +53,10 @@ public final class ApplePodcastSubscriptionTest {
             fixture.afterLookup = close ? fixture.controller::close
                     : () -> fixture.controller.startPreview(ApplePodcastResolverTest.FEED);
             fixture.controller.startPreview(ApplePodcastResolverTest.APPLE);
-            fixture.work.run();
+            fixture.work.runNext();
             assertTrue(fixture.feedRequests.isEmpty());
             if (!close) {
-                fixture.work.run();
+                fixture.work.runNext();
                 assertEquals(SubscriptionUiController.Phase.READY_TO_CONFIRM,
                         fixture.controller.getState().getPhase());
                 assertFalse(fixture.controller.getState().getPreview().isFromAppleLink());
@@ -69,7 +67,7 @@ public final class ApplePodcastSubscriptionTest {
     @Test public void malformedAppleLinkMakesNoRequestsAndFeedLoginNeverReachesLookup() throws Exception {
         Fixture fixture = new Fixture();
         fixture.controller.startPreview("https://podcasts.apple.com/fi/podcast/no-id");
-        fixture.work.run();
+        fixture.work.runNext();
         assertEquals(SubscriptionUiController.Failure.INVALID_URL, fixture.controller.getState().getFailure());
         assertEquals(0, fixture.lookups); assertTrue(fixture.feedRequests.isEmpty());
         BasicFeedLogin login = new BasicFeedLogin(CanonicalHttpsUrl.parse(ApplePodcastResolverTest.APPLE), "user", "password", null);
@@ -82,7 +80,7 @@ public final class ApplePodcastSubscriptionTest {
         for (boolean missing : new boolean[]{false, true}) {
             Fixture fixture = new Fixture();
             fixture.json = missing ? "{\"resultCount\":0,\"results\":[]}" : "bad json";
-            fixture.controller.startPreview(ApplePodcastResolverTest.APPLE); fixture.work.run();
+            fixture.controller.startPreview(ApplePodcastResolverTest.APPLE); fixture.work.runNext();
             assertEquals(missing ? SubscriptionUiController.Failure.APPLE_NO_PUBLIC_FEED
                     : SubscriptionUiController.Failure.APPLE_LOOKUP_FAILED,
                     fixture.controller.getState().getFailure());
@@ -92,7 +90,7 @@ public final class ApplePodcastSubscriptionTest {
 
     @Test public void oversizedFeedGetsLimitStateAndNoConfirmationCapability() {
         Fixture fixture = new Fixture(); fixture.oversizedFeed = true;
-        fixture.controller.startPreview(ApplePodcastResolverTest.FEED); fixture.work.run();
+        fixture.controller.startPreview(ApplePodcastResolverTest.FEED); fixture.work.runNext();
         assertEquals(SubscriptionUiController.Failure.FEED_LIMIT, fixture.controller.getState().getFailure());
         assertFalse(fixture.controller.confirm()); assertNull(fixture.store.saved);
     }
@@ -100,7 +98,7 @@ public final class ApplePodcastSubscriptionTest {
     private static final class Fixture {
         final List<String> feedRequests = new ArrayList<>();
         final Store store = new Store();
-        final Tasks work = new Tasks();
+        final ManualExecutor work = new ManualExecutor();
         final SubscriptionCoordinator coordinator;
         final SubscriptionUiController controller;
         String json = ApplePodcastResolverTest.JSON;
@@ -123,12 +121,6 @@ public final class ApplePodcastSubscriptionTest {
             coordinator = new SubscriptionCoordinator(feeds, store, () -> {}, resolver);
             controller = new SubscriptionUiController(coordinator, work, Runnable::run, state -> {});
         }
-    }
-
-    private static final class Tasks implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-        @Override public void execute(Runnable task) { tasks.add(task); }
-        void run() { tasks.remove().run(); }
     }
 
     private static final class Store implements SubscriptionStore {

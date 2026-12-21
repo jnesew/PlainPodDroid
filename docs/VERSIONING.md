@@ -61,5 +61,5 @@ the date before distributing. Distribution uses `v<versionName>` tags and the
 existing `PlainPodDroid-<versionName>.apk` filename convention. The visible app
 name does not change the application ID, source repository or update identity.
 
-Version edits do not authorize signing, tags, pushes or publication. Build and
-verification instructions are in [BUILDING.md](BUILDING.md).
+For build and verification instructions, see [Building](BUILDING.md). Independent
+distributions should also review [Developing a fork](BUILDING.md#developing-a-fork).

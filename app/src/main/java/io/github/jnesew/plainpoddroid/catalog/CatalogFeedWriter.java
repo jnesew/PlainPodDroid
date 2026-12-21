@@ -88,10 +88,11 @@ final class CatalogFeedWriter {
             SQLiteStatement update = database.compileStatement(CatalogSql.UPDATE_EPISODE);
             try {
                 for (CatalogEpisode episode : episodes) {
-                    bindEpisodeUpdate(update, subscriptionId, generation, episode, now);
+                    long publishedAt = CatalogPublishTime.epochMillis(episode.getPublished());
+                    bindEpisodeUpdate(update, subscriptionId, generation, episode, now, publishedAt);
                     if (update.executeUpdateDelete() == 0) {
                         bindEpisodeInsert(insert, subscriptionId, generation,
-                                episode, now, autoDownloadNew);
+                                episode, now, publishedAt, autoDownloadNew);
                         insert.execute();
                     }
                 }
@@ -113,7 +114,7 @@ final class CatalogFeedWriter {
             long subscriptionId,
             long generation,
             CatalogEpisode episode,
-            long now,
+            long now, long publishedAt,
             boolean autoDownloadNew) {
         statement.clearBindings();
         int index = 1;
@@ -127,7 +128,7 @@ final class CatalogFeedWriter {
         statement.bindString(index++, episode.getNotes());
         statement.bindString(index++, optionalUrl(episode.getWebsiteUrl()));
         statement.bindString(index++, episode.getPublished());
-        statement.bindLong(index++, CatalogPublishTime.epochMillis(episode.getPublished()));
+        statement.bindLong(index++, publishedAt);
         statement.bindLong(index++, episode.getDurationMillis());
         statement.bindString(index++, optionalUrl(episode.getChapterUrl()));
         statement.bindString(index++, joinCategories(episode.getCategories()));
@@ -144,7 +145,7 @@ final class CatalogFeedWriter {
             long subscriptionId,
             long generation,
             CatalogEpisode episode,
-            long now) {
+            long now, long publishedAt) {
         statement.clearBindings();
         int index = 1;
         statement.bindString(index++, episode.getAudioUrl().toString());
@@ -155,7 +156,7 @@ final class CatalogFeedWriter {
         statement.bindString(index++, episode.getNotes());
         statement.bindString(index++, optionalUrl(episode.getWebsiteUrl()));
         statement.bindString(index++, episode.getPublished());
-        statement.bindLong(index++, CatalogPublishTime.epochMillis(episode.getPublished()));
+        statement.bindLong(index++, publishedAt);
         statement.bindLong(index++, episode.getDurationMillis());
         statement.bindString(index++, optionalUrl(episode.getChapterUrl()));
         statement.bindString(index++, joinCategories(episode.getCategories()));

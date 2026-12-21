@@ -23,10 +23,7 @@ final class OkHttpApplePodcastLookupTransport implements ApplePodcastLookupTrans
     OkHttpApplePodcastLookupTransport(OkHttpClient client, NetworkCallGate gate, String version) {
         this.client = Objects.requireNonNull(client);
         this.gate = Objects.requireNonNull(gate);
-        if (version == null || !version.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
-            throw new IllegalArgumentException("Invalid application version for User-Agent.");
-        }
-        userAgent = "PlainPodDroid/" + version;
+        userAgent = UserAgent.forVersion(version);
     }
 
     @Override public FeedTransport.Exchange execute(CanonicalHttpsUrl url) throws IOException {

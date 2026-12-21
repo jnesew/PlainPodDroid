@@ -1,37 +1,30 @@
 package io.github.jnesew.plainpoddroid.core.subscription;
 
+import io.github.jnesew.plainpoddroid.core.network.ScriptedFeedTransport;
+import io.github.jnesew.plainpoddroid.core.network.ScriptedFeedTransport.FakeExchange;
+
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import io.github.jnesew.plainpoddroid.core.catalog.CatalogSnapshot;
 import io.github.jnesew.plainpoddroid.core.catalog.EpisodeCatalogMapper;
 import io.github.jnesew.plainpoddroid.core.network.BoundedFeedAcquirer;
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
-import io.github.jnesew.plainpoddroid.core.network.FeedRequestHeaders;
-import io.github.jnesew.plainpoddroid.core.network.FeedTransport;
 import io.github.jnesew.plainpoddroid.core.network.FeedValidators;
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 import org.junit.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
-import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import io.github.jnesew.plainpoddroid.core.auth.BasicFeedLogin;
-
-
-
-
 
 public final class SubscriptionUiControllerTest {
     private static final byte[] RSS = ("<rss><channel><title>Publisher title</title>"
@@ -204,7 +197,7 @@ public final class SubscriptionUiControllerTest {
     }
 
     private static Fixture fixture(int pendingLimit) {
-        FakeTransport transport = new FakeTransport();
+        ScriptedFeedTransport transport = new ScriptedFeedTransport();
         FakeStore store = new FakeStore();
         SubscriptionCoordinator coordinator = new SubscriptionCoordinator(
                 new BoundedFeedAcquirer(transport),
@@ -222,7 +215,7 @@ public final class SubscriptionUiControllerTest {
     }
 
     private static final class Fixture {
-        private final FakeTransport transport;
+        private final ScriptedFeedTransport transport;
         private final FakeStore store;
         private final SubscriptionCoordinator coordinator;
         private final ManualExecutor work = new ManualExecutor();
@@ -231,7 +224,7 @@ public final class SubscriptionUiControllerTest {
         private final SubscriptionUiController controller;
 
         private Fixture(
-                FakeTransport transport,
+                ScriptedFeedTransport transport,
                 FakeStore store,
                 SubscriptionCoordinator coordinator) {
             this.transport = transport;
@@ -246,24 +239,6 @@ public final class SubscriptionUiControllerTest {
 
         private SubscriptionUiController.State last() {
             return states.get(states.size() - 1);
-        }
-    }
-
-    private static final class ManualExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private void runNext() {
-            Runnable task = tasks.remove();
-            task.run();
-        }
-
-        private int size() {
-            return tasks.size();
         }
     }
 
@@ -305,56 +280,4 @@ public final class SubscriptionUiControllerTest {
         }
     }
 
-    private static final class FakeTransport implements FeedTransport {
-        private final Map<String, Queue<FakeExchange>> responses = new HashMap<>();
-        private final List<String> requested = new ArrayList<>();
-        private Runnable onRequest = () -> { };
-
-        private void add(String url, FakeExchange response) {
-            responses.computeIfAbsent(url, ignored -> new ArrayDeque<>()).add(response);
-        }
-
-        @Override
-        public Exchange execute(CanonicalHttpsUrl url, FeedRequestHeaders headers)
-                throws IOException {
-            requested.add(url.toString());
-            onRequest.run();
-            Queue<FakeExchange> queue = responses.get(url.toString());
-            if (queue == null || queue.isEmpty()) {
-                throw new IOException("No fake response for " + url.getOriginForDisplay());
-            }
-            return queue.remove();
-        }
-    }
-
-    private static final class FakeExchange implements FeedTransport.Exchange {
-        private final InputStream body;
-
-        private FakeExchange(InputStream body) {
-            this.body = body;
-        }
-
-        @Override
-        public int getStatusCode() {
-            return 200;
-        }
-
-        @Override
-        public String getHeader(String name) {
-            if ("Content-Type".equalsIgnoreCase(name)) {
-                return "application/rss+xml";
-            }
-            return null;
-        }
-
-        @Override
-        public InputStream getBody() {
-            return body;
-        }
-
-        @Override
-        public void close() throws IOException {
-            body.close();
-        }
-    }
 }

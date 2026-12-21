@@ -22,10 +22,7 @@ final class OkHttpArtworkTransport implements ArtworkTransport {
     OkHttpArtworkTransport(OkHttpClient client, NetworkCallGate callGate, String versionName) {
         this.client = Objects.requireNonNull(client, "client");
         this.callGate = Objects.requireNonNull(callGate, "callGate");
-        if (versionName == null || !versionName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
-            throw new IllegalArgumentException("Invalid application version for User-Agent.");
-        }
-        userAgent = "PlainPodDroid/" + versionName;
+        userAgent = UserAgent.forVersion(versionName);
     }
 
     @Override public Exchange execute(CanonicalHttpsUrl url) throws IOException {

@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.playback;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import java.net.URI;
 
 /** An internal catalog identifier, never a publisher address or filesystem path. */
@@ -8,7 +10,7 @@ public final class DownloadPlaybackUri {
     private DownloadPlaybackUri() { }
 
     public static URI create(String mediaId) {
-        if (mediaId == null || !mediaId.matches("episode-[0-9a-f]{64}"))
+        if (mediaId == null || !EpisodeIdentity.isValid(mediaId))
             throw new IllegalArgumentException("Invalid episode selection.");
         return URI.create(SCHEME + ":" + mediaId);
     }

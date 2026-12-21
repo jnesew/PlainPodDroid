@@ -53,23 +53,25 @@ public final class ManualRefreshAllRunner {
         int invalidFeed = 0;
         int storageFailed = 0;
         boolean cancelled = false;
-        for (long subscriptionId : subscriptionIds) {
-            if (cancellationRequested.getAsBoolean()) {
-                cancelled = true;
-                break;
-            }
-            attempted++;
-            try {
-                refresher.refresh(subscriptionId);
-                succeeded++;
-            } catch (SubscriptionRefreshException exception) {
-                failures.add(new ManualRefreshAllResult.FailedPodcast(subscriptionId,exception.getReason()));
-                switch (exception.getReason()) {
-                    case SUBSCRIPTION_NOT_FOUND -> subscriptionNotFound++;
-                    case ALREADY_RUNNING -> alreadyRunning++;
-                    case FETCH_FAILED, LOGIN_REQUIRED, ACCESS_DENIED -> fetchFailed++;
-                    case INVALID_FEED -> invalidFeed++;
-                    case STORAGE_FAILED -> storageFailed++;
+        try (var batch = refresher.beginBatch()) {
+            for (long subscriptionId : subscriptionIds) {
+                if (cancellationRequested.getAsBoolean()) {
+                    cancelled = true;
+                    break;
+                }
+                attempted++;
+                try {
+                    batch.refresh(subscriptionId);
+                    succeeded++;
+                } catch (SubscriptionRefreshException exception) {
+                    failures.add(new ManualRefreshAllResult.FailedPodcast(subscriptionId,exception.getReason()));
+                    switch (exception.getReason()) {
+                        case SUBSCRIPTION_NOT_FOUND -> subscriptionNotFound++;
+                        case ALREADY_RUNNING -> alreadyRunning++;
+                        case FETCH_FAILED, LOGIN_REQUIRED, ACCESS_DENIED -> fetchFailed++;
+                        case INVALID_FEED -> invalidFeed++;
+                        case STORAGE_FAILED -> storageFailed++;
+                    }
                 }
             }
         }

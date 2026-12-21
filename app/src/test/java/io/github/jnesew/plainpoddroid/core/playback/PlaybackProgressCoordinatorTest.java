@@ -133,6 +133,37 @@ public final class PlaybackProgressCoordinatorTest {
         assertEquals(200L, store.updates.get(1).getPositionMillis());
     }
 
+    @Test public void queuedCloseRetriesOnlyTheLatestFailedSample() {
+        for (boolean seek : new boolean[]{false, true}) {
+            var tasks = new io.github.jnesew.plainpoddroid.core.ManualExecutor();
+            List<Long> attempts = new ArrayList<>();
+            var coordinator = new PlaybackProgressCoordinator(update -> {
+                attempts.add(update.getPositionMillis());
+                if (attempts.size() == 1) throw new IOException();
+            }, tasks, () -> {});
+            coordinator.force(FIRST_ID, 100, 600000, 0, 1000);
+            if (seek) coordinator.force(FIRST_ID, 200, 600000, 1, 1001);
+            coordinator.close(2, 1002);
+            tasks.runAll();
+            assertEquals(List.of(100L, seek ? 200L : 100L), attempts);
+        }
+    }
+
+    @Test public void failedSampleCanBeRetriedOnceOnFlush() {
+        var tasks = new java.util.ArrayDeque<Runnable>();
+        AtomicInteger attempts = new AtomicInteger();
+        var coordinator = new PlaybackProgressCoordinator(update -> {
+            if (attempts.incrementAndGet() == 1) throw new IOException();
+        }, tasks::add, () -> {});
+        coordinator.force(FIRST_ID, 100, 600000, 0, 1000);
+        tasks.remove().run();
+        coordinator.force(FIRST_ID, 100, 600000, 1, 1001);
+        tasks.remove().run();
+        coordinator.close(2, 1002);
+        assertEquals(2, attempts.get());
+        assertEquals(0, tasks.size());
+    }
+
     @Test
     public void failuresExposeNoMediaOrStorageDetailsToListener() {
         AtomicInteger failures = new AtomicInteger();

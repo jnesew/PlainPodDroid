@@ -184,6 +184,11 @@ public final class PrivateFeedFlowTest {
     }
 
     private static final class Catalog implements SubscriptionStore, EpisodeDownloadCatalog, FeedLoginProvider {
+        public Ticket ticket(CanonicalHttpsUrl original, boolean audio) {
+            boolean owned = snapshot != null && original.equals(audio
+                    ? episode().getAudioUrl() : snapshot.getSubscriptionUrl());
+            return new Ticket(owned ? 1 : 0, 0);
+        }
         BasicFeedLogin login;
         CatalogSnapshot snapshot; FeedValidators validators = FeedValidators.none();
         boolean downloaded; int unmodified;

@@ -88,6 +88,32 @@ public final class PlaybackQueueAdvancerTest {
         advancer.advance(A, started::add, () -> { }); callbacks.remove(0).run();
         assertTrue(started.isEmpty()); finish(); assertEquals(1, started.size());
     }
+    @Test public void removalAfterResolutionInvalidatesDelivery() {
+        queue.ids.addAll(List.of(A, B, C));
+        int[] unavailable = {0};
+        advancer.advance(A, started::add, () -> unavailable[0]++);
+        work.remove(0).run();
+        queue.ids.remove(B);
+        queue.revision++;
+        callbacks.remove(0).run();
+        assertTrue(started.isEmpty());
+        finish();
+        assertEquals(C, started.get(0).getMediaId());
+        assertEquals(0, unavailable[0]);
+    }
+    @Test public void stoppingDuringReplacementResolutionDoesNotConsumeOrPlay() {
+        queue.ids.addAll(List.of(A, B, C));
+        advancer.advance(A, started::add, () -> { throw new AssertionError(); });
+        work.remove(0).run();
+        queue.ids.remove(B);
+        queue.revision++;
+        callbacks.remove(0).run();
+        advancer.cancel();
+        work.remove(0).run();
+        assertTrue(started.isEmpty());
+        assertTrue(callbacks.isEmpty());
+        assertEquals(List.of(C), queue.ids);
+    }
     @Test public void changedHeadDuringResolutionCannotStartTheOldHead() {
         queue.ids.addAll(List.of(A, B, C));
         duringLookup = () -> { queue.ids.remove(B); };
@@ -100,10 +126,15 @@ public final class PlaybackQueueAdvancerTest {
     @Test public void rejectedWorkerDoesNotLeaveContinuationStuck() {
         Executor reject = task -> { throw new java.util.concurrent.RejectedExecutionException(); };
         var rejected = new PlaybackQueueAdvancer(queue, resolver, reject, callbacks::add);
-        rejected.advance(A, started::add, () -> { }); rejected.advance(A, started::add, () -> { });
+        int[] failures = {0};
+        rejected.advance(A, started::add, () -> failures[0]++);
+        rejected.advance(A, started::add, () -> failures[0]++);
+        assertEquals(2, failures[0]);
         assertTrue(started.isEmpty());
     }
     private final class Store implements EpisodeQueueStore {
+        long revision;
+        public long revision() { return revision; }
         final List<String> ids = new ArrayList<>(); boolean fail;
         public List<EpisodeQueueEntry> listQueue() {
             var entries = new ArrayList<EpisodeQueueEntry>();

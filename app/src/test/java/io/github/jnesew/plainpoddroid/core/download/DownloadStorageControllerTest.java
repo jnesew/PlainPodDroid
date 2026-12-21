@@ -1,15 +1,15 @@
 package io.github.jnesew.plainpoddroid.core.download;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
@@ -19,7 +19,7 @@ public final class DownloadStorageControllerTest {
     public void refreshPublishesBoundedUsageState() {
         FakeActions actions = new FakeActions();
         actions.usageBytes = 123L;
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         List<DownloadStorageController.State> states = new ArrayList<>();
         DownloadStorageController controller = controller(actions, worker, states);
 
@@ -41,7 +41,7 @@ public final class DownloadStorageControllerTest {
         actions.failure = new EpisodeDownloadException(
                 EpisodeDownloadException.Reason.STORAGE_FAILED,
                 "sensitive path");
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         DownloadStorageController controller = controller(
                 actions,
                 worker,
@@ -60,7 +60,7 @@ public final class DownloadStorageControllerTest {
     public void negativeUsageFailsClosed() {
         FakeActions actions = new FakeActions();
         actions.usageBytes = -1L;
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         DownloadStorageController controller = controller(
                 actions,
                 worker,
@@ -97,7 +97,7 @@ public final class DownloadStorageControllerTest {
     @Test
     public void closeSuppressesStaleCompletion() {
         FakeActions actions = new FakeActions();
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         List<DownloadStorageController.State> states = new ArrayList<>();
         DownloadStorageController controller = controller(actions, worker, states);
 
@@ -118,19 +118,6 @@ public final class DownloadStorageControllerTest {
                 worker,
                 Runnable::run,
                 states::add);
-    }
-
-    private static final class QueuedExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private void runNext() {
-            tasks.remove().run();
-        }
     }
 
     private static final class FakeActions implements EpisodeDownloadActions {

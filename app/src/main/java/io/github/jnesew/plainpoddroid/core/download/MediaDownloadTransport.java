@@ -12,6 +12,11 @@ public interface MediaDownloadTransport {
         return execute(url);
     }
 
+    default Exchange execute(CanonicalHttpsUrl url, CanonicalHttpsUrl original,
+            io.github.jnesew.plainpoddroid.core.auth.LoginAttempt attempt) throws IOException {
+        return execute(url, original);
+    }
+
     interface Exchange extends AutoCloseable {
         int getStatusCode();
 

@@ -1,13 +1,13 @@
 package io.github.jnesew.plainpoddroid.core.refresh;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import io.github.jnesew.plainpoddroid.core.subscription.SubscriptionRefreshException;
 import io.github.jnesew.plainpoddroid.core.subscription.SubscriptionRefresher;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -241,24 +241,6 @@ public final class ManualRefreshAllControllerTest {
         @Override
         public void refresh(long subscriptionId) throws SubscriptionRefreshException {
             ids.add(subscriptionId);
-        }
-    }
-
-    private static final class ManualExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private int size() {
-            return tasks.size();
-        }
-
-        private void runNext() {
-            Runnable task = tasks.remove();
-            task.run();
         }
     }
 

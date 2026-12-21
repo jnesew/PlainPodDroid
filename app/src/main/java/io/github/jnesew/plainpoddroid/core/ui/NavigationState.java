@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.ui;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -17,7 +19,7 @@ public final class NavigationState {
             Objects.requireNonNull(episodeId, "episodeId");
             if ((destination == Destination.PODCAST_EPISODES ? podcastId < 1 : podcastId != 0)
                     || (destination == Destination.EPISODE
-                        ? !episodeId.matches("episode-[0-9a-f]{64}") : !episodeId.isEmpty())) {
+                        ? !EpisodeIdentity.isValid(episodeId) : !episodeId.isEmpty())) {
                 throw new IllegalArgumentException("Invalid navigation route.");
             }
         }

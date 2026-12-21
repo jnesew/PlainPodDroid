@@ -217,6 +217,65 @@ def normalize_certificate(value):
     return value
 
 
+HYBRID_FROM_CODE = 5
+HYBRID_BUILD_TOOLS = "37.0.0"
+
+
+def hybrid_policy(code, certificate, root=ROOT):
+    if code < HYBRID_FROM_CODE:
+        return None
+    path = root / "tools/release-hybrid.json"
+    require(path.is_file() and not path.is_symlink(), "Missing hybrid signing policy.")
+
+    def unique(items):
+        require(len(dict(items)) == len(items), "Duplicate hybrid policy field.")
+        return dict(items)
+
+    config = json.loads(path.read_text(encoding="ascii"), object_pairs_hook=unique)
+    roles = ("base", "classical", "pqc")
+    require(isinstance(config, dict) and set(config) == {*roles, "remove_rollback_from_code"},
+            "Invalid hybrid signing policy.")
+    pins = {}
+    for role in roles:
+        require(isinstance(config[role], str), f"Missing reviewed PPodcast {role} certificate SHA-256.")
+        pins[role] = normalize_certificate(config[role])
+    require(len(set(pins.values())) == 3, "Hybrid signing requires three distinct certificates.")
+    require(pins["base"] == normalize_certificate(certificate), "Original signing certificate mismatch.")
+    cutoff = config["remove_rollback_from_code"]
+    require(cutoff is None or (type(cutoff) is int and HYBRID_FROM_CODE < cutoff < 2100000000),
+            "Invalid hybrid recovery cutoff.")
+    return {**pins, "rollback": cutoff is None or code < cutoff, "min_sdk": 37}
+
+
+def verify_hybrid(source, sdk, policy, root=ROOT):
+    java_home = os.environ.get("PLAINPOD_HYBRID_JAVA_HOME", "")
+    java = Path(java_home) / "bin/java"
+    jar = sdk / "build-tools" / HYBRID_BUILD_TOOLS / "lib/apksigner.jar"
+    require(java.is_absolute() and os.access(java, os.X_OK), "Set PLAINPOD_HYBRID_JAVA_HOME to a JDK with ML-DSA support.")
+    require(jar.is_file(), "Hybrid verification requires Android Build Tools 37.0.0.")
+    run([java, "-cp", jar, "--source", "17", root / "tools/HybridSigningProbe.java", source,
+         policy["base"], policy["classical"], policy["pqc"], str(policy["rollback"]).lower()])
+
+
+def verify_release_signatures(apk, sdk, code, certificate, root=ROOT):
+    tools = sdk / "build-tools" / BUILD_TOOLS
+    certificate = normalize_certificate(certificate)
+    policy = hybrid_policy(code, certificate, root)
+    if policy:
+        verify_hybrid(apk, sdk, policy, root)
+    for minimum, maximum, scheme in ((29, 36 if policy else None, "v3"), (24, 27, "v2")):
+        args = [tools / "apksigner", "verify", "--verbose", "--print-certs", "--min-sdk-version", minimum]
+        if maximum:
+            args += ["--max-sdk-version", maximum]
+        result = run(args + [apk]).stdout
+        require(f"Verified using {scheme} scheme (APK Signature Scheme {scheme}): true" in result and
+                "Number of signers: 1" in result, "Required single-signer v2/v3 signature did not verify.")
+        found = re.search(r"(?m)^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]+)$", result)
+        require(found and found[1].lower() == certificate, "Signing certificate differs from trusted identity.")
+        require("CN=Android Debug" not in result, "Debug signing identity is not a release identity.")
+    return policy
+
+
 def verify_apk(apk, sdk, name, code, *, certificate=None, usage=None, root=ROOT):
     apk = Path(apk)
     tools = sdk / "build-tools" / BUILD_TOOLS
@@ -259,25 +318,17 @@ def verify_apk(apk, sdk, name, code, *, certificate=None, usage=None, root=ROOT)
         require(("Lcom/google/common/collect/" + name_ + ";").encode() not in dex,
                 "Original Guava serialization wire class remains in release.")
     run([tools / "zipalign", "-c", "-P", "16", "4", apk])
-    verification = run([tools / "apksigner", "verify", "--verbose", "--print-certs",
-                        "--min-sdk-version", "29", apk], check=False)
+    policy = None
     if certificate is None:
+        verification = run([tools / "apksigner", "verify", "--min-sdk-version", "29", apk], check=False)
         require(verification.returncode != 0 and not has_signing_block(apk) and
                 not any(re.fullmatch(r"META-INF/[^/]+\.(SF|RSA|DSA|EC)", n, re.I) for n in payload),
                 "Candidate must be genuinely unsigned, not signed or signature-corrupt.")
     else:
         certificate = normalize_certificate(certificate)
-        for minimum, maximum, scheme in ((29, None, "v3"), (24, 27, "v2")):
-            args = [tools / "apksigner", "verify", "--verbose", "--print-certs", "--min-sdk-version", minimum]
-            if maximum:
-                args += ["--max-sdk-version", maximum]
-            result = run(args + [apk]).stdout
-            require(f"Verified using {scheme} scheme (APK Signature Scheme {scheme}): true" in result and
-                    "Number of signers: 1" in result, "Required single-signer v2/v3 signature did not verify.")
-            found = re.search(r"(?m)^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]+)$", result)
-            require(found and found[1].lower() == certificate, "Signing certificate differs from trusted identity.")
-            require("CN=Android Debug" not in result, "Debug signing identity is not a release identity.")
-    return {"package": PACKAGE, "version_name": name, "version_code": code,
+        policy = verify_release_signatures(apk, sdk, code, certificate, root)
+    return {**({"hybrid_signing": policy} if policy else {}),
+            "package": PACKAGE, "version_name": name, "version_code": code,
             "sha256": digest(apk), "size": apk.stat().st_size, "certificate_sha256": certificate,
             "security_gates": "passed", "guava_shrinkage_gate": "passed"}
 
@@ -359,6 +410,7 @@ def prepare(args):
     sdk = sdk_path(args.sdk)
     env = os.environ.copy()
     env.update(ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk))
+    env.pop("PLAINPOD_TEST_HYBRID", None)  # Unsigned preparation never generates keys.
     local = ROOT / "local.properties"
     if local.exists():
         match = re.search(r"(?m)^sdk\.dir=(.*)$", local.read_text())
@@ -505,6 +557,11 @@ def package_release(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    hybrid = commands.add_parser("check-hybrid")
+    hybrid.add_argument("--source", required=True, type=Path)
+    hybrid.add_argument("--code", required=True, type=int)
+    hybrid.add_argument("--cert-sha256", required=True)
+    hybrid.add_argument("--sdk", required=True, type=Path)
     verify = commands.add_parser("verify-apk")
     verify.add_argument("--apk", required=True)
     verify.add_argument("--sdk")
@@ -529,7 +586,11 @@ def main():
     paths_parser.add_argument("--release-root")
     args = parser.parse_args()
     try:
-        if args.command == "prepare":
+        if args.command == "check-hybrid":
+            policy = hybrid_policy(args.code, args.cert_sha256)
+            require(policy is not None, "Not a hybrid version.")
+            verify_hybrid(args.source, args.sdk, policy)
+        elif args.command == "prepare":
             prepare(args)
         elif args.command == "package":
             package_release(args)

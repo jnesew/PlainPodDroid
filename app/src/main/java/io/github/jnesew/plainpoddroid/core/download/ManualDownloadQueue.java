@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.download;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
@@ -23,7 +25,7 @@ public interface ManualDownloadQueue {
         }
     }
     static void requireMediaId(String id) {
-        if (id == null || !id.matches("episode-[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid episode selection.");
+        if (id == null || !EpisodeIdentity.isValid(id)) throw new IllegalArgumentException("Invalid episode selection.");
     }
     Enqueued enqueueManualDownload(String mediaId) throws IOException;
     List<Entry> listManualDownloads() throws IOException;

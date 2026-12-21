@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.chapter;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -51,7 +53,7 @@ public final class ChapterLoadController implements AutoCloseable {
         synchronized (lock) {
             if (closed || state.isBusy()) { return false; }
             request = ++generation;
-            if (mediaId == null || !mediaId.matches("episode-[0-9a-f]{64}")) {
+            if (mediaId == null || !EpisodeIdentity.isValid(mediaId)) {
                 state = new State(Phase.ERROR, Failure.INVALID_MEDIA_ID, "", null);
             } else {
                 state = new State(Phase.LOADING, Failure.NONE, mediaId, null);

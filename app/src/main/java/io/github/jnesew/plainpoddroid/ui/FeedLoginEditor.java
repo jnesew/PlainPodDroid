@@ -51,6 +51,18 @@ public final class FeedLoginEditor extends LinearLayout {
                 id == R.id.login_audio_scope ? 4096 : BasicFeedLogin.MAX_FIELD_CHARS)});
         fields.addView(field, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)); return field;
     }
+    /** The Add form never transfers a draft to an edited or shared address. */
+    public void bindSource(EditText source, Runnable invalidate) {
+        source.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+            public void onTextChanged(CharSequence value, int start, int before, int count) { }
+            public void afterTextChanged(Editable value) {
+                clear();
+                invalidate.run();
+            }
+        });
+    }
+
     public void setExisting(BasicFeedLogin login) {
         previous = login; enabled.setChecked(login != null);
         username.setText(login == null ? "" : login.username()); password.setText("");

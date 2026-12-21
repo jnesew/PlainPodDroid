@@ -49,6 +49,12 @@ public final class BoundedFeedAcquirer {
     public FeedAcquisition acquire(String input, FeedValidators validators,
             BasicFeedLogin login)
             throws IOException, FeedParseException {
+        return acquire(input, validators, login, new io.github.jnesew.plainpoddroid.core.auth.LoginAttempt());
+    }
+
+    public FeedAcquisition acquire(String input, FeedValidators validators, BasicFeedLogin login,
+            io.github.jnesew.plainpoddroid.core.auth.LoginAttempt attempt)
+            throws IOException, FeedParseException {
         Objects.requireNonNull(validators, "validators");
         CanonicalHttpsUrl original = CanonicalHttpsUrl.parse(input);
         if (login != null && !login.belongsTo(original)) throw new FeedLoginException();
@@ -60,7 +66,7 @@ public final class BoundedFeedAcquirer {
 
         for (int redirectCount = 0; ; redirectCount++) {
             FeedRequestHeaders requestHeaders = validators.headersFor(current).withLoginContext(original, login);
-            try (FeedTransport.Exchange exchange = transport.execute(current, requestHeaders)) {
+            try (FeedTransport.Exchange exchange = transport.execute(current, requestHeaders, attempt)) {
                 int status = exchange.getStatusCode();
                 if (isRedirect(status)) {
                     if (redirectCount >= SecurityLimits.MAX_REDIRECTS) {

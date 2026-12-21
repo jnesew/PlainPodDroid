@@ -75,16 +75,18 @@ final class PlaybackSessionCallback implements MediaSession.Callback {
                             .build();
             result.setAvailableSessionCommands(applicationCommands);
         } else {
-            Player.Commands externalControllerCommands =
-                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                            .remove(Player.COMMAND_SET_MEDIA_ITEM)
-                            .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
-                            .remove(Player.COMMAND_SET_PLAYLIST_METADATA)
-                            .remove(Player.COMMAND_SET_SPEED_AND_PITCH)
-                            .build();
-            result.setAvailablePlayerCommands(externalControllerCommands);
+            result.setAvailablePlayerCommands(externalPlayerCommands());
         }
         return result.build();
+    }
+
+    static Player.Commands externalPlayerCommands() {
+        return MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                .remove(Player.COMMAND_SET_PLAYLIST_METADATA)
+                .remove(Player.COMMAND_SET_SPEED_AND_PITCH)
+                .build();
     }
 
     @Override

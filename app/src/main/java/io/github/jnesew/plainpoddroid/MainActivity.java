@@ -91,6 +91,8 @@ public final class MainActivity extends Activity {
     private PlaybackPanel playbackPanel;
     private PlaybackPrivacySettings playbackPrivacySettings;
     private io.github.jnesew.plainpoddroid.ui.FeedLoginEditor subscriptionLoginEditor;
+    private final io.github.jnesew.plainpoddroid.core.ui.CatalogWorkers catalogWorkers =
+            new io.github.jnesew.plainpoddroid.core.ui.CatalogWorkers();
     private ExecutorService screenWorker;
     private ExecutorService feedWorker;
     private ExecutorService downloadWorker;
@@ -229,9 +231,18 @@ public final class MainActivity extends Activity {
         onDestinationChanged();
     }
 
+    private boolean started;
+
     @Override
     protected void onStart() {
         super.onStart();
+        started = true;
+        Destination active = navigationShell.current().destination();
+        historyPanel.setVisible(active == Destination.HISTORY);
+        inProgressPanel.setVisible(active == Destination.IN_PROGRESS);
+        if (active == Destination.PODCAST_EPISODES && navigationShell.current().podcastId()
+                == catalogBrowserController.getState().getSelectedSubscriptionId())
+            catalogBrowserController.acknowledgeViewed();
         playbackPanel.start();
         artworkThumbnailLoader.start();
         detailArtworkLoader.start();
@@ -253,6 +264,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        started = false;
+        historyPanel.setVisible(false);
+        inProgressPanel.setVisible(false);
         if(manualDownloads!=null)manualDownloads.removeListener(manualDownloadListener);
         artworkThumbnailLoader.stop();
         detailArtworkLoader.stop();
@@ -307,11 +321,8 @@ public final class MainActivity extends Activity {
         }
         if (settingsPanel != null) settingsPanel.close();
         if (podcastSettings != null) podcastSettings.close();
-        if (screenWorker != null) {
-            screenWorker.shutdownNow();
-        }
+        catalogWorkers.close();
         if (downloadWorker != null) downloadWorker.shutdownNow();
-        if (feedWorker != null) feedWorker.shutdownNow();
         super.onDestroy();
     }
 
@@ -362,16 +373,10 @@ public final class MainActivity extends Activity {
 
         subscriptionLoginEditor = new io.github.jnesew.plainpoddroid.ui.FeedLoginEditor(this, this::invalidateSubscriptionPreview);
         ((ViewGroup) findViewById(R.id.subscription_login_controls)).addView(subscriptionLoginEditor);
-        subscriptionUrlInput.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            public void afterTextChanged(android.text.Editable text) { invalidateSubscriptionPreview(); }
-        });
+        subscriptionLoginEditor.bindSource(subscriptionUrlInput, this::invalidateSubscriptionPreview);
 
-        screenWorker = Executors.newSingleThreadExecutor(command ->
-                new Thread(command, "catalog-screen-worker"));
-        feedWorker = Executors.newSingleThreadExecutor(command ->
-                new Thread(command, "feed-acquisition-worker"));
+        screenWorker = catalogWorkers.local();
+        feedWorker = catalogWorkers.feed();
         downloadWorker = Executors.newSingleThreadExecutor(command ->
                 new Thread(command, "manual-download-worker"));
         mainHandler = new Handler(Looper.getMainLooper());
@@ -386,7 +391,10 @@ public final class MainActivity extends Activity {
                 navigationShell::addPodcast,()->catalogBrowserController.loadSubscriptions());
 
         previewFeedButton.setOnClickListener(ignored -> startSubscriptionPreview());
-        cancelPreviewButton.setOnClickListener(ignored -> subscriptionController.cancel());
+        cancelPreviewButton.setOnClickListener(ignored -> {
+            subscriptionController.cancel();
+            subscriptionLoginEditor.clear();
+        });
         confirmSubscriptionButton.setOnClickListener(ignored ->
                 subscriptionController.confirm());
         subscriptionUrlInput.setOnEditorActionListener((view, actionId, event) -> {
@@ -481,14 +489,12 @@ public final class MainActivity extends Activity {
         historyPanel = newLibraryPanel(Destination.HISTORY);
         newEpisodesPanel = newLibraryPanel(Destination.NEW_EPISODES);
         inProgressPanel = newLibraryPanel(Destination.IN_PROGRESS);
-        catalogBrowserController = new CatalogBrowserController(
+        catalogBrowserController = catalogWorkers.browser(
                 application.getCatalogBrowserStore(),
-                screenWorker,
                 command -> mainHandler.post(command),
                 this::renderCatalogState);
-        subscriptionRefreshController = new SubscriptionRefreshController(
+        subscriptionRefreshController = catalogWorkers.refresh(
                 application.getSubscriptionCoordinator(),
-                feedWorker,
                 command -> mainHandler.post(command),
                 this::renderSubscriptionRefreshState);
         manualRefreshAllController = new ManualRefreshAllController(
@@ -936,7 +942,7 @@ public final class MainActivity extends Activity {
 
         renderCatalogSubscriptions(state);
         renderCatalogEpisodes(state.getEpisodes());
-        if (navigationShell.current().destination() == Destination.PODCAST_EPISODES
+        if (started && navigationShell.current().destination() == Destination.PODCAST_EPISODES
                 && navigationShell.current().podcastId() == state.getSelectedSubscriptionId())
             catalogBrowserController.acknowledgeViewed();
 
@@ -2269,18 +2275,23 @@ public final class MainActivity extends Activity {
         if(batchController!=null)batchController.navigationChanged();
         Destination destination = navigationShell.current().destination();
         if (chapterPanel != null) chapterPanel.dismiss();
+        if (destination != Destination.ADD_PODCAST && subscriptionLoginEditor != null) {
+            subscriptionLoginEditor.clear();
+            invalidateSubscriptionPreview();
+        }
         if (destination != Destination.QUEUE && queueList != null) queueList.cancelDrag();
         if (playbackPanel != null) playbackPanel.setEpisodeVisible(destination == Destination.EPISODE);
         if (downloadsPanel != null) downloadsPanel.setVisible(destination == Destination.DOWNLOADS);
         if (favoritesPanel != null) favoritesPanel.setVisible(destination == Destination.FAVORITES);
-        if (historyPanel != null) historyPanel.setVisible(destination == Destination.HISTORY);
+        if (historyPanel != null) historyPanel.setVisible(started && destination == Destination.HISTORY);
         if (newEpisodesPanel != null) newEpisodesPanel.setVisible(destination == Destination.NEW_EPISODES);
-        if (inProgressPanel != null) inProgressPanel.setVisible(destination == Destination.IN_PROGRESS);
+        if (inProgressPanel != null) inProgressPanel.setVisible(started && destination == Destination.IN_PROGRESS);
         if (destination == Destination.EPISODE) {
             pendingEpisodeId = navigationShell.current().episodeId(); loadPendingEpisode();
         } else pendingEpisodeId = "";
         if (destination == Destination.PODCAST_EPISODES) ensurePodcastSelection();
-        if (destination == Destination.PODCAST_EPISODES && catalogBrowserController != null)
+        if (started && destination == Destination.PODCAST_EPISODES && catalogBrowserController != null
+                && navigationShell.current().podcastId() == catalogBrowserController.getState().getSelectedSubscriptionId())
             catalogBrowserController.acknowledgeViewed();
         if (destination == Destination.PODCASTS && catalogBrowserController != null)
             catalogBrowserController.loadSubscriptions();

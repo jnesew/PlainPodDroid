@@ -17,13 +17,18 @@ public final class ManualDownloadRunner {
         this.offline=Objects.requireNonNull(offline);this.changed=Objects.requireNonNull(changed);
     }
     /** Interrupted work waits for a later job; ordinary failures require explicit retry. */
-    public synchronized boolean run(BooleanSupplier stopped) throws IOException {
+    public boolean run(BooleanSupplier stopped) throws IOException {
+        return run(stopped, () -> false);
+    }
+
+    public synchronized boolean run(BooleanSupplier stopped, BooleanSupplier yieldBetweenFiles) throws IOException {
         Objects.requireNonNull(stopped);
         if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted()) return true;
         queue.recoverInterruptedManualDownloads(); notifyChanged();
         for (int i=0;i<SecurityLimits.MAX_PENDING_MANUAL_DOWNLOADS;i++) {
             if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted()) return true;
             if (offline.getAsBoolean()) {queue.clearPendingManualDownloads();notifyChanged();return false;}
+            if (yieldBetweenFiles.getAsBoolean()) return queue.hasWaitingManualDownloads();
             var request=queue.claimManualDownload();
             if (request==null) return false;
             notifyChanged();

@@ -1,15 +1,15 @@
 package io.github.jnesew.plainpoddroid.core.episode;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import io.github.jnesew.plainpoddroid.core.network.CanonicalHttpsUrl;
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 import org.junit.Test;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -66,7 +66,7 @@ public final class EpisodeActionControllerTest {
     public void detailsLoadPublishesOnlyMatchingEpisode() throws Exception {
         FakeStore store = new FakeStore();
         store.details = details(1);
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         List<EpisodeActionController.State> states = new ArrayList<>();
         EpisodeActionController controller = controller(store, worker, states);
 
@@ -85,7 +85,7 @@ public final class EpisodeActionControllerTest {
     @Test
     public void explicitMutationsUseOnlyOpaqueMediaId() {
         FakeStore store = new FakeStore();
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeActionController controller = controller(store, worker, new ArrayList<>());
 
         assertTrue(controller.setPlayed(mediaId(1), true));
@@ -113,7 +113,7 @@ public final class EpisodeActionControllerTest {
             throws Exception {
         FakeStore store = new FakeStore();
         store.details = details(1);
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeActionController controller = controller(store, worker, new ArrayList<>());
         assertTrue(controller.loadDetails(mediaId(1)));
         worker.runNext();
@@ -139,7 +139,7 @@ public final class EpisodeActionControllerTest {
 
     @Test
     public void invalidCallerTextIsRejectedAndDiscarded() {
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeActionController controller = controller(
                 new FakeStore(),
                 worker,
@@ -157,7 +157,7 @@ public final class EpisodeActionControllerTest {
     @Test
     public void missingAndTypedFailuresAreRedacted() throws Exception {
         FakeStore missing = new FakeStore();
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeActionController controller = controller(missing, worker, new ArrayList<>());
         assertTrue(controller.loadDetails(mediaId(1)));
         worker.runNext();
@@ -179,7 +179,7 @@ public final class EpisodeActionControllerTest {
     public void missingMutationClearsAStaleLoadedDetail() throws Exception {
         FakeStore store = new FakeStore();
         store.details = details(1);
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeActionController controller = controller(store, worker, new ArrayList<>());
         assertTrue(controller.loadDetails(mediaId(1)));
         worker.runNext();
@@ -209,7 +209,7 @@ public final class EpisodeActionControllerTest {
         assertEquals(EpisodeActionController.Failure.BACKGROUND_WORK_UNAVAILABLE,
                 rejected.getState().getFailure());
 
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         List<EpisodeActionController.State> states = new ArrayList<>();
         EpisodeActionController closed = controller(new FakeStore(), worker, states);
         assertTrue(closed.setPlayed(mediaId(1), true));
@@ -223,7 +223,7 @@ public final class EpisodeActionControllerTest {
     public void resetClearsCompletedDetailsWithoutInterruptingWork() throws Exception {
         FakeStore store = new FakeStore();
         store.details = details(1);
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeActionController controller = controller(store, worker, new ArrayList<>());
         assertTrue(controller.loadDetails(mediaId(1)));
         assertFalse(controller.reset());
@@ -262,23 +262,6 @@ public final class EpisodeActionControllerTest {
 
     private static String mediaId(int value) {
         return "episode-" + String.format("%064x", value);
-    }
-
-    private static final class QueuedExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private void runNext() {
-            tasks.remove().run();
-        }
-
-        private boolean isEmpty() {
-            return tasks.isEmpty();
-        }
     }
 
     private static final class FakeStore implements EpisodeActionStore {

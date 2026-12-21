@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.catalog;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.catalog.PodcastContext;
 import io.github.jnesew.plainpoddroid.core.catalog.DownloadedEpisode;
 import io.github.jnesew.plainpoddroid.core.catalog.DownloadedEpisodePage;
@@ -82,8 +84,8 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
     private final AndroidFeedLoginKeys loginKeys = new AndroidFeedLoginKeys();
     private final FeedLoginCipher loginCipher = new FeedLoginCipher(loginKeys);
     private static final String DATABASE_NAME = "plainpoddroid-catalog.db";
-    private static final int DATABASE_VERSION = 15;
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final int DATABASE_VERSION = 16;
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     public EpisodeCatalogDatabase(Context context) {
         super(Objects.requireNonNull(context, "context"), DATABASE_NAME, null, DATABASE_VERSION);
@@ -107,6 +109,19 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
             return cursor.getInt(0)!=0?io.github.jnesew.plainpoddroid.core.auth.PodcastLoginState.SAVED
                     :io.github.jnesew.plainpoddroid.core.auth.PodcastLoginState.NONE;
         }catch(RuntimeException e){throw new IOException("Login state unavailable.");}
+    }
+
+    // Tickets never leave this process. A same-value save also revokes outstanding work.
+    private final java.util.Map<Long, Long> loginRevisions = new java.util.HashMap<>();
+    private long loginSequence;
+
+    private long loginRevision(long id) { return loginRevisions.getOrDefault(id, 0L); }
+
+    @Override public synchronized Ticket ticket(CanonicalHttpsUrl original, boolean audio) throws IOException {
+        LoginRow row = loginRow(original, audio);
+        if (row == null) return new Ticket(0, 0);
+        if (row.blocked && row.data != null) throw new FeedLoginException();
+        return new Ticket(row.id, loginRevision(row.id));
     }
 
     private record LoginRow(long id, CanonicalHttpsUrl owner, byte[] data, boolean blocked) { }
@@ -177,11 +192,13 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                 writeLogin(database, id, owner, login);
             }
             ContentValues values = new ContentValues(); values.put("refresh_failure_count", 0);
+            values.put("etag", ""); values.put("last_modified", "");
             values.put("last_refresh_attempt_at", 0); values.put("last_error", "");
             database.update("subscriptions", values, "id=?", new String[] {Long.toString(id)});
             database.setTransactionSuccessful();
         } catch (RuntimeException e) { throw new FeedLoginException(); }
         finally { if (started) database.endTransaction(); }
+        loginRevisions.put(id, ++loginSequence);
         loginChallenges.remove(id);
         if (login == null && owner != null) eraseLoginKey(owner);
     }
@@ -302,6 +319,10 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
             for(String statement:CatalogSql.migrateVersion14To15Statements())database.execSQL(statement);
             currentVersion=15;
         }
+        if (currentVersion == 15 && newVersion >= 16) {
+            for (String statement : CatalogSql.migrateVersion15To16Statements()) database.execSQL(statement);
+            currentVersion = 16;
+        }
         if (currentVersion == newVersion) {
             return;
         }
@@ -373,6 +394,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
             try { writeLogin(database, subscriptionId, snapshot.getSubscriptionUrl(), login); }
             catch (IOException e) { throw failure(CatalogStorageException.Reason.STORAGE_FAILURE, "Podcast login could not be saved."); }
             database.setTransactionSuccessful();
+            loginRevisions.put(subscriptionId, ++loginSequence);
             return subscriptionId;
         } catch (CatalogStorageException exception) {
             throw exception;
@@ -406,6 +428,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                     database,
                     snapshot.getSubscriptionUrl().toString());
             if (existing == null || !existing.subscribed
+                    || target.loginRevision() != loginRevision(existing.id)
                     || !target.matches(existing.id,existing.generation,snapshot.getSubscriptionUrl())) {
                 throw failure(
                         CatalogStorageException.Reason.SUBSCRIPTION_NOT_FOUND,
@@ -459,7 +482,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                     finalUrl,
                     cursor.getString(2),
                     cursor.getString(3));
-            return new SubscriptionRefreshTarget(subscriptionId, subscriptionUrl, validators, cursor.getLong(4));
+            return new SubscriptionRefreshTarget(subscriptionId, subscriptionUrl, validators, cursor.getLong(4), loginRevision(subscriptionId));
         } catch (NetworkPolicyException | SQLiteException | IllegalArgumentException exception) {
             throw failure(
                     CatalogStorageException.Reason.STORAGE_FAILURE,
@@ -475,7 +498,8 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
         Objects.requireNonNull(validators, "validators");
         CanonicalHttpsUrl resourceUrl = validators.getResourceUrl();
         CanonicalHttpsUrl expectedResourceUrl = target.getValidators().getResourceUrl();
-        if (validators.isEmpty() || expectedResourceUrl == null
+        if (target.loginRevision() != loginRevision(target.getSubscriptionId())
+                || validators.isEmpty() || expectedResourceUrl == null
                 || !expectedResourceUrl.equals(resourceUrl)) {
             throw failure(
                     CatalogStorageException.Reason.STORAGE_FAILURE,
@@ -783,7 +807,10 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
         } finally {
             if (started) database.endTransaction();
         }
-        if(archived)loginChallenges.remove(subscriptionId);
+        if (archived) {
+            loginChallenges.remove(subscriptionId);
+            loginRevisions.put(subscriptionId, ++loginSequence);
+        }
         if (archived && owner != null) eraseLoginKey(owner);
         return archived;
     }
@@ -845,6 +872,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                     return false;
                 }
             }
+            queueRevision++;
             executeSingleLong(database, CatalogSql.DELETE_ARCHIVED_QUEUE_ENTRIES,
                     subscriptionId);
             List<String> remaining = new ArrayList<>();
@@ -885,6 +913,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                 delete.close();
             }
             database.setTransactionSuccessful();
+            loginRevisions.remove(subscriptionId);
             return true;
         } catch (CatalogStorageException exception) {
             throw exception;
@@ -932,7 +961,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                         cursor.getLong(0),
                         cursor.getLong(1),
                         cursor.getInt(2),
-                        cursor.getLong(3)));
+                        cursor.getLong(3), loginRevision(cursor.getLong(0))));
             }
             return Collections.unmodifiableList(result);
         } catch (CatalogStorageException exception) {
@@ -952,6 +981,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
             ScheduledRefreshFailure failure) throws CatalogStorageException {
         Objects.requireNonNull(candidate, "candidate");
         Objects.requireNonNull(failure, "failure");
+        if (candidate.loginRevision() != loginRevision(candidate.getSubscriptionId())) return false;
         int expectedFailureCount = Math.min(
                 candidate.getConsecutiveFailures() + 1,
                 SecurityLimits.MAX_CONSECUTIVE_REFRESH_FAILURES);
@@ -1139,6 +1169,23 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
             throw failure(
                     CatalogStorageException.Reason.STORAGE_FAILURE,
                     "Episode download target could not be read.");
+        }
+    }
+
+    @Override
+    public synchronized boolean commitDownload(EpisodeDownloadTarget target, long bytes, CommitGuard guard)
+            throws IOException {
+        SQLiteDatabase db = writableDatabase();
+        db.beginTransaction();
+        try {
+            // Manual request ID, attempt and state or automatic opt-in are read
+            // by the runner's guard on this same connection and transaction.
+            guard.check();
+            if (!markEpisodeDownloadComplete(target, bytes)) return false;
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
         }
     }
 
@@ -1499,20 +1546,45 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
     /** A selected group keeps visible order, including items already in the queue. */
     public synchronized int queueBatch(io.github.jnesew.plainpoddroid.core.episode.EpisodeBatchRequest request,
             boolean playNext)throws IOException {
-        Objects.requireNonNull(request);SQLiteDatabase db=writableDatabase();boolean started=false;
-        try {db.beginTransaction();started=true;
-            var ids=new ArrayList<>(request.mediaIds());
-            if(playNext){
-                Collections.reverse(ids);for(String id:ids)playNext(id);
-            }else{
-                int size=validateQueueState(db);
-                for(String id:ids){if(append(id)==EpisodeQueueMutation.ADDED)size++;move(id,size-1);}
+        SQLiteDatabase db = writableDatabase();
+        db.beginTransaction();
+        try {
+            var selected = new java.util.LinkedHashSet<>(request.mediaIds());
+            var old = new java.util.HashMap<String, Integer>();
+            List<String> order = new ArrayList<>();
+            try (Cursor rows = db.rawQuery(CatalogSql.LIST_EPISODE_QUEUE_POSITIONS,
+                    new String[]{Integer.toString(SecurityLimits.MAX_QUEUE_ENTRIES + 1)})) {
+                while (rows.moveToNext()) {
+                    if (old.size() >= SecurityLimits.MAX_QUEUE_ENTRIES || rows.getInt(0) != old.size())
+                        throw queueFailure(EpisodeQueueException.Reason.CORRUPT_STATE, "Invalid queue order.");
+                    String id = rows.getString(1);
+                    old.put(id, old.size());
+                    if (!selected.contains(id)) order.add(id);
+                }
             }
-            // SQLite's outer transaction also rolls back successful nested mutations
-            // when a later target is missing, capacity is exhausted or a write fails.
-            db.setTransactionSuccessful();return ids.size();
-        }catch(RuntimeException e){throw new IOException("Queue could not be saved.");}
-        finally{if(started)db.endTransaction();}
+            order.addAll(playNext ? 0 : order.size(), selected);
+            if (order.size() > SecurityLimits.MAX_QUEUE_ENTRIES)
+                throw queueFailure(EpisodeQueueException.Reason.QUEUE_FULL, "Queue entry limit was reached.");
+            try (SQLiteStatement move = db.compileStatement(CatalogSql.SET_EPISODE_QUEUE_POSITION)) {
+                for (int position = 0; position < order.size(); position++) {
+                    String id = order.get(position);
+                    Integer previous = old.get(id);
+                    if (previous == null) {
+                        requireEpisode(db, id);
+                        insertQueueEntry(db, id, position);
+                    } else if (previous != position) {
+                        move.bindLong(1, position);
+                        move.bindString(2, id);
+                        if (move.executeUpdateDelete() != 1) throw new IOException("Queue changed.");
+                    }
+                }
+            }
+            if (validateQueueState(db) != order.size()) throw new IOException("Queue changed.");
+            db.setTransactionSuccessful();
+            queueRevision++;
+            return selected.size();
+        } catch (RuntimeException e) { throw new IOException("Queue could not be saved."); }
+        finally { db.endTransaction(); }
     }
 
     public synchronized int setPlayedBatch(io.github.jnesew.plainpoddroid.core.episode.EpisodeBatchRequest request,
@@ -1541,19 +1613,35 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                 }
             }
             String[] args={Long.toString(subscriptionId),Long.toString(generation),Long.toString(before),Long.toString(before)};
-            try(Cursor c=db.rawQuery(CatalogSql.COUNT_PODCAST_PLAYED_BATCH,args)){
-                if(!c.moveToFirst())throw new IOException("Episodes could not be counted.");
-                return new io.github.jnesew.plainpoddroid.core.episode.PodcastPlayedBatch(subscriptionId,generation,before,checkedCount(c.getLong(0)));
+            List<String> ids = new ArrayList<>();
+            try (Cursor c = db.rawQuery(CatalogSql.LIST_PODCAST_PLAYED_BATCH, args)) {
+                while (c.moveToNext()) {
+                    if (ids.size() >= SecurityLimits.MAX_EPISODES_PER_SUBSCRIPTION)
+                        throw new IOException("Episode limit exceeded.");
+                    ids.add(c.getString(0));
+                }
             }
-        }catch(RuntimeException e){throw new IOException("Episodes could not be read.");}
+            return new io.github.jnesew.plainpoddroid.core.episode.PodcastPlayedBatch(
+                    subscriptionId, generation, before, ids);
+        } catch (RuntimeException e) { throw new IOException("Episodes could not be read."); }
     }
 
-    public synchronized int markPodcastPlayed(io.github.jnesew.plainpoddroid.core.episode.PodcastPlayedBatch scope)throws IOException {
-        Objects.requireNonNull(scope);
-        try(SQLiteStatement s=writableDatabase().compileStatement(CatalogSql.MARK_PODCAST_PLAYED_BATCH)){
-            s.bindLong(1,System.currentTimeMillis());s.bindLong(2,scope.subscriptionId());s.bindLong(3,scope.generation());
-            s.bindLong(4,scope.beforePublishedAtMillis());s.bindLong(5,scope.beforePublishedAtMillis());return s.executeUpdateDelete();
-        }catch(RuntimeException e){throw new IOException("Played state could not be saved.");}
+    public synchronized int markPodcastPlayed(io.github.jnesew.plainpoddroid.core.episode.PodcastPlayedBatch scope)
+            throws IOException {
+        SQLiteDatabase db = writableDatabase();
+        db.beginTransaction();
+        try (SQLiteStatement statement = db.compileStatement(CatalogSql.MARK_PODCAST_PLAYED_BATCH)) {
+            statement.bindLong(1, System.currentTimeMillis());
+            statement.bindLong(2, scope.subscriptionId());
+            int changed = 0;
+            for (String id : scope.mediaIds()) {
+                statement.bindString(3, id);
+                changed += statement.executeUpdateDelete();
+            }
+            db.setTransactionSuccessful();
+            return changed;
+        } catch (RuntimeException e) { throw new IOException("Played state could not be saved."); }
+        finally { db.endTransaction(); }
     }
 
     @Override public synchronized void recordListening(String mediaId, long listenedAtMillis) throws IOException {
@@ -1565,12 +1653,25 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
         } catch (RuntimeException e) { throw new IOException("Listening history could not be saved."); }
     }
 
-    @Override
-    public synchronized List<EpisodeQueueEntry> listQueue() throws EpisodeQueueException {
+    private volatile long queueRevision;
+    @Override public long revision() { return queueRevision; }
+
+    @Override public synchronized EpisodeQueueEntry headExcluding(String mediaId) throws EpisodeQueueException {
+        for (var entry : readQueue(2)) {
+            if (!entry.getMediaId().equals(mediaId)) return entry;
+        }
+        return null;
+    }
+
+    @Override public synchronized List<EpisodeQueueEntry> listQueue() throws EpisodeQueueException {
+        return readQueue(SecurityLimits.MAX_QUEUE_ENTRIES + 1);
+    }
+
+    private List<EpisodeQueueEntry> readQueue(int limit) throws EpisodeQueueException {
         List<EpisodeQueueEntry> result = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().rawQuery(
                 CatalogSql.LIST_EPISODE_QUEUE,
-                new String[] {Integer.toString(SecurityLimits.MAX_QUEUE_ENTRIES + 1)})) {
+                new String[] {Integer.toString(limit)})) {
             while (cursor.moveToNext()) {
                 if (result.size() >= SecurityLimits.MAX_QUEUE_ENTRIES) {
                     throw queueFailure(
@@ -1793,6 +1894,7 @@ public final class EpisodeCatalogDatabase extends SQLiteOpenHelper
                         "Queue mutation changed an unexpected number of entries.");
             }
             database.setTransactionSuccessful();
+            if (mutation != EpisodeQueueMutation.UNCHANGED) queueRevision++;
             return mutation;
         } catch (EpisodeQueueException exception) {
             throw exception;

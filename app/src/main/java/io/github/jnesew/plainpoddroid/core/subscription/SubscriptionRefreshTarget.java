@@ -6,6 +6,8 @@ import io.github.jnesew.plainpoddroid.core.network.FeedValidators;
 import java.util.Objects;
 
 public final class SubscriptionRefreshTarget {
+    private final long loginRevision;
+    public long loginRevision() { return loginRevision; }
     private final long subscriptionId;
     private final long generation;
     private final CanonicalHttpsUrl subscriptionUrl;
@@ -16,6 +18,12 @@ public final class SubscriptionRefreshTarget {
             CanonicalHttpsUrl subscriptionUrl,
             FeedValidators validators,
             long generation) {
+        this(subscriptionId, subscriptionUrl, validators, generation, 0L);
+    }
+
+    public SubscriptionRefreshTarget(long subscriptionId, CanonicalHttpsUrl subscriptionUrl, FeedValidators validators, long generation,
+            long loginRevision) {
+        this.loginRevision = loginRevision;
         if (subscriptionId < 1L || generation < 1L) {
             throw new IllegalArgumentException("Invalid subscription ID.");
         }

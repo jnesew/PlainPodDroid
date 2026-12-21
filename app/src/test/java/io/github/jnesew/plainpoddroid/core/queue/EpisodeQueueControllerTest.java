@@ -1,15 +1,15 @@
 package io.github.jnesew.plainpoddroid.core.queue;
 
+import io.github.jnesew.plainpoddroid.core.ManualExecutor;
+
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 import org.junit.Test;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Queue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -22,7 +22,7 @@ public final class EpisodeQueueControllerTest {
     @Test
     public void mutationsRequireOneVerifiedQueueSnapshot() {
         FakeStore store = new FakeStore();
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeQueueController controller = controller(store, worker, new ArrayList<>());
 
         assertFalse(controller.append(mediaId(1)));
@@ -73,7 +73,7 @@ public final class EpisodeQueueControllerTest {
     public void refreshPublishesImmutableContiguousSnapshot() {
         FakeStore store = new FakeStore();
         store.entries = List.of(entry(0, 1), entry(1, 2));
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         List<EpisodeQueueController.State> states = new ArrayList<>();
         EpisodeQueueController controller = controller(store, worker, states);
 
@@ -95,7 +95,7 @@ public final class EpisodeQueueControllerTest {
     public void everyMutationUsesInternalIdAndReloadsQueue() {
         FakeStore store = new FakeStore();
         store.entries = List.of(entry(0, 1));
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeQueueController controller = controller(store, worker, new ArrayList<>());
         assertTrue(controller.refresh());
         worker.runNext();
@@ -126,7 +126,7 @@ public final class EpisodeQueueControllerTest {
     @Test
     public void invalidInputsFailBeforeBackgroundWork() {
         FakeStore store = new FakeStore();
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeQueueController controller = controller(store, worker, new ArrayList<>());
         assertTrue(controller.refresh());
         worker.runNext();
@@ -149,7 +149,7 @@ public final class EpisodeQueueControllerTest {
         store.failure = new EpisodeQueueException(
                 EpisodeQueueException.Reason.QUEUE_FULL,
                 "sensitive database detail");
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeQueueController controller = controller(store, worker, new ArrayList<>());
         assertTrue(controller.refresh());
         worker.runNext();
@@ -167,7 +167,7 @@ public final class EpisodeQueueControllerTest {
     public void malformedSnapshotsFailClosed() {
         FakeStore store = new FakeStore();
         store.entries = List.of(entry(1, 1));
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         EpisodeQueueController controller = controller(store, worker, new ArrayList<>());
 
         assertTrue(controller.refresh());
@@ -194,7 +194,7 @@ public final class EpisodeQueueControllerTest {
         assertEquals(EpisodeQueueController.Failure.BACKGROUND_WORK_UNAVAILABLE,
                 rejected.getState().getFailure());
 
-        QueuedExecutor worker = new QueuedExecutor();
+        ManualExecutor worker = new ManualExecutor();
         List<EpisodeQueueController.State> states = new ArrayList<>();
         EpisodeQueueController closed = controller(new FakeStore(), worker, states);
         assertTrue(closed.refresh());
@@ -226,23 +226,6 @@ public final class EpisodeQueueControllerTest {
 
     private static String mediaId(int value) {
         return "episode-" + String.format("%064x", value);
-    }
-
-    private static final class QueuedExecutor implements Executor {
-        private final Queue<Runnable> tasks = new ArrayDeque<>();
-
-        @Override
-        public void execute(Runnable command) {
-            tasks.add(command);
-        }
-
-        private void runNext() {
-            tasks.remove().run();
-        }
-
-        private boolean isEmpty() {
-            return tasks.isEmpty();
-        }
     }
 
     private static final class FakeStore implements EpisodeQueueStore {

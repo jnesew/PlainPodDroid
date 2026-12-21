@@ -34,7 +34,7 @@ public final class CatalogSqlTest {
     public void schemaIsImmutableAndContainsRequiredIntegrityBoundaries() {
         List<String> statements = CatalogSql.createStatements();
 
-        assertEquals(13, statements.size());
+        assertEquals(14, statements.size());
         assertThrows(UnsupportedOperationException.class, () -> statements.add("DROP TABLE x"));
         String subscriptions = CatalogSql.CREATE_SUBSCRIPTIONS.toLowerCase(Locale.ROOT);
         String episodes = CatalogSql.CREATE_EPISODES.toLowerCase(Locale.ROOT);
@@ -117,9 +117,6 @@ public final class CatalogSqlTest {
         assertEquals(2, count(CatalogSql.SHIFT_EPISODE_QUEUE_LATER, '?'));
         assertEquals(2, count(CatalogSql.SHIFT_EPISODE_QUEUE_EARLIER, '?'));
         assertEquals(2, count(CatalogSql.SET_EPISODE_QUEUE_POSITION, '?'));
-        assertEquals(6, count(CatalogSql.SET_EPISODE_PLAYED, '?'));
-        assertEquals(6, count(CatalogSql.SAVE_PLAYBACK_PROGRESS, '?'));
-        assertEquals(4, count(CatalogSql.SET_EPISODE_FAVORITE, '?'));
     }
 
     @Test

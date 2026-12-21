@@ -190,6 +190,22 @@ public final class SubscriptionCoordinator implements SubscriptionRefresher {
         refreshUsing(subscriptionId, acquirer, onRefreshCompleted);
     }
 
+    /** Defer the catalog-wide pending download query until the last feed, even on cancellation. */
+    @Override public Batch beginBatch() {
+        return new Batch() {
+            private boolean changed;
+            @Override public void refresh(long id) throws SubscriptionRefreshException {
+                refreshUsing(id, acquirer, () -> changed = true);
+            }
+            @Override public void close() {
+                if (changed) {
+                    changed = false;
+                    onRefreshCompleted.run();
+                }
+            }
+        };
+    }
+
     /** A system-bound job can use its network while retaining the shared refresh ownership. */
     public SubscriptionRefresher refresherFor(FeedTransport transport, Runnable completed) {
         BoundedFeedAcquirer scoped = new BoundedFeedAcquirer(Objects.requireNonNull(transport));
@@ -240,7 +256,9 @@ public final class SubscriptionCoordinator implements SubscriptionRefresher {
         try {
             acquisition = source.acquire(
                     target.getSubscriptionUrl().toString(),
-                    target.getValidators());
+                    target.getValidators(), null,
+                    new io.github.jnesew.plainpoddroid.core.auth.LoginAttempt(
+                            target.getSubscriptionId(), target.loginRevision()));
         } catch (FeedParseException exception) {
             throw refreshFailure(
                     SubscriptionRefreshException.Reason.INVALID_FEED,

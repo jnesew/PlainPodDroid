@@ -58,7 +58,7 @@ public final class PlaybackQueueStatusPanel {
         try {
             worker.execute(() -> {
                 PlaybackQueueStatusReader.Snapshot value = null;
-                try { value = reader.read(input.id(), input.buffering()); }
+                try { value = reader.read(input.id()); }
                 catch (IOException | RuntimeException ignored) { }
                 var result = value;
                 main.post(() -> {

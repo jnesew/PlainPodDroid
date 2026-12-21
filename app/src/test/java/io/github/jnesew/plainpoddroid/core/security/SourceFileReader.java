@@ -10,6 +10,12 @@ import java.nio.file.Path;
 final class SourceFileReader {
     private SourceFileReader() {}
 
+    static String javaSource(String directory, String file) throws IOException {
+        Path root = Files.isDirectory(Path.of("app/src/main")) ? Path.of("app") : Path.of("");
+        return readString(root.resolve("src/main/java/io/github/jnesew/plainpoddroid")
+                .resolve(directory).resolve(file));
+    }
+
     static String readString(Path path) throws IOException {
         return readString(path, StandardCharsets.UTF_8);
     }

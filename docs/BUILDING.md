@@ -1,6 +1,8 @@
 # Building PPodcast
 
-Release versions and Android update codes follow [VERSIONING.md](VERSIONING.md).
+Start with the [required tools](#required-tools) and [normal checks](#normal-checks).
+See [Developing a fork](#developing-a-fork) for independent distribution and
+[Versioning](VERSIONING.md) for Android update codes.
 
 ## Required tools
 
@@ -23,7 +25,7 @@ bootstrap helper can provision the pinned Android tools when needed:
 ```
 
 The script is idempotent and keeps downloads outside the repository in the
-sibling `plainpoddroid-toolchains` directory. It downloads only the pinned
+`plainpoddroid-toolchains` directory beside the checkout. It downloads only the pinned
 Gradle 9.6.0 distribution and Android Platform 37.0, Build Tools 36.0.0, and
 Platform Tools 37.0.1 archives. Android archives are checked against both the
 officially published SHA-1 during the initial trust bootstrap and their
@@ -96,8 +98,39 @@ The optional local helper `tools/sign-release-apk.sh --help` describes APK
 preflight and signing with an existing external keystore. Its `--check-only`
 mode checks the unsigned input without opening a key. No Gradle signing
 configuration or CI key is required. Keep keys/passwords outside the checkout,
-verify the expected certificate SHA-256 and retain the same signer for updates.
+and verify the original certificate SHA-256 independently for updates.
 Signing an APK does not publish it.
+
+### Release signature policy
+
+Through version code 4 the original certificate signs v2 and v3. From code 5
+the same APK must also carry [APK Signature Scheme v3.2](https://source.android.com/docs/security/features/apksigning/v3-2)
+for API 37 and later. The hybrid signers are a fresh RSA-4096 key and an
+ML-DSA-65 key. Each has a direct proof of rotation from the original signer.
+API 29–36 retain the original identity. The v2 check uses a separate verifier
+range and leaves the app minimum at API 29.
+
+Signing and packaging code 5 or later require three distinct, reviewed
+PPodcast certificate SHA-256 fingerprints in [release-hybrid.json](../tools/release-hybrid.json).
+Unset pins block these operations. The original fingerprint remains the
+independent `--cert-sha256` input. Both histories must preserve installed data
+and allow recovery by the original signer while `remove_rollback_from_code`
+is null. This retains update authority for anyone holding the original key.
+A future cutoff requires matching changes to both histories.
+
+Keep JDK 17 and Build Tools 36.0.0 for the existing build. Hybrid signing and
+verification additionally need Build Tools 37.0.0 and an absolute
+`PLAINPOD_HYBRID_JAVA_HOME` pointing to an ML-DSA-capable JDK (tested with 27).
+Signing also needs `PLAINPOD_HYBRID_DIR`, an absolute path to a private
+directory outside the checkout (0700). It holds `classical.p12`, `pqc.p12`
+(aliases `ppodcast-classical`, `ppodcast-pqc`) and `classical.lineage`,
+`pqc.lineage` (all 0600). Packaging only needs public pins and the verifier.
+Unsigned preparation and preflight remain key-free.
+
+With both toolchains and `ANDROID_HOME` set, opt in to generating temporary
+fixture keys and testing a synthetic APK with
+
+    PLAINPOD_TEST_HYBRID=1 python3 -B tools/tests/test_release_hybrid.py
 
 ## Executable catalog and UI binding tests
 
@@ -148,111 +181,74 @@ Dependency graph changes require review of the policy in
 [DEPENDENCY_POLICY.md](DEPENDENCY_POLICY.md), committed locks/checksums and the
 runtime inventory/notices. Build provenance belongs in these public inputs.
 
-## Local release tooling
+## Checking a release build
 
-tools/prepare-release.sh prepares an unsigned candidate from a clean committed
-checkout. Its version comes from gradle.properties; add matching release notes
-and a Fastlane changelog named by versionCode before committing a new version.
-Use JDK 17 and the pinned SDK; no dependency metadata-writing flags are used.
+Inspect the unsigned APK and its matching R8 report after `assembleRelease`.
+This check uses Python 3 and the Android SDK. It verifies the package, version,
+manifest, network policy, legal assets, ZIP alignment and shrinker output.
 
-    ./tools/prepare-release.sh --sdk /path/to/android-sdk --offline
+```sh
+python3 tools/release_tools.py verify-apk \
+  --apk app/build/outputs/apk/release/app-release-unsigned.apk \
+  --usage app/build/outputs/mapping/release/usage.txt \
+  --sdk "$ANDROID_HOME"
+```
 
-By default, release stages share this private directory outside the checkout:
+The optional release helpers separate unsigned preparation
+(`tools/prepare-release.sh`), interactive signing (`tools/sign-prepared-release.sh`)
+and verification of the signed APK against the candidate
+(`tools/package-release.sh`). See each command’s `--help` for inputs and outputs.
+The generated F-Droid recipe is a draft. Reproducibility requires independent
+verification.
 
-    ~/PlainPodDroid-releases/<versionName>/<first-12-source-commit-characters>/
-      candidate/                         unsigned APK, gates and provenance
-      signed/PlainPodDroid-<versionName>.apk
-      packet/                            verified files for distribution
+## Developing a fork
 
-Parent directories are created automatically. Each version/source checkpoint has
-its own directory; repeated runs preserve existing artifacts and refuse to replace
-them. Show the paths for a clean committed checkout without creating anything:
+For a local patch or a contribution, keep the existing identifiers and use
+the debug build. You can run the [normal checks](#normal-checks) without
+release credentials or distribution accounts.
 
-    python3 tools/release_tools.py paths
+For an independently distributed app, review these items before sharing an APK.
 
-Set PLAINPOD_RELEASE_ROOT or pass --release-root /path/to/private-releases to
-choose another root. An explicit --output retains the existing custom-path
-interface and requires its parent to exist. Use the same root for all stages.
+1. Choose a unique `applicationId` in [app/build.gradle](../app/build.gradle).
+   Keep the `.debug` suffix for development builds. The Java namespace can
+   stay unchanged. Update package checks in the release and screenshot tools
+   and their test fixtures to match the installed IDs.
+2. Choose your own signing identity and keep private keys outside the repository.
+   The [signature policy](#release-signature-policy) assumes an existing
+   PPodcast installation history. Define the fork’s own certificate pins and
+   rotation policy before using the release helpers.
+3. Review the app name, About text, icons, screenshots, issue tracker and
+   security reporting links. Preserve the [license](../LICENSE) and
+   [third-party notices](../THIRD_PARTY_NOTICES.md).
+4. Update [fastlane/Appfile](../fastlane/Appfile), listing text, the F-Droid
+   recipe filename and contents, and both update profiles in
+   [distribution](../distribution). Check the repository URL, APK filename
+   filters and encoded install link in the README. Update the expected values
+   in [the metadata validator](../tools/verify-metadata.py).
+5. Track [version codes](VERSIONING.md) for the fork’s application ID.
+   Run the checks below and test installation alongside PPodcast and an
+   in-place update from an earlier build of the fork.
 
-The output directory must not exist. Failed gates retain logs and an INCOMPLETE
-marker; only a completed candidate has READY. Preparation runs host SQL/release
-tool tests, listing validation, a clean JVM/Android-test/lint/debug/release build,
-real SDK signing-helper preflight tests and actual APK inspection. It snapshots
-the unsigned APK, R8 removal report, legal files, release notes and provenance.
-The candidate directory includes local build logs and is private working data.
+```sh
+git grep -lF -e io.github.jnesew.plainpoddroid -e jnesew/PlainPodDroid -e PlainPodDroid \
+  -- app tools fastlane distribution README.md SECURITY.md
+python3 tools/verify-metadata.py
+python3 -B -m unittest discover -s tools/tests -p 'test_release*.py'
+python3 -B tools/tests/test_sign_release_apk.py
+```
 
-APK inspection covers package/version, SDKs, permissions/exports, backup,
-cleartext/system trust/CT, native-code absence, exact legal bytes, ZIP alignment,
-unsigned/signed state and the pinned Guava deserialization shrinkage boundary.
-The standalone gate is:
+Review matches individually. A Java package declaration and an installed
+application ID can contain the same text but serve different purposes.
 
-    python3 tools/release_tools.py verify-apk \
-      --apk app/build/outputs/apk/release/app-release-unsigned.apk \
-      --usage app/build/outputs/mapping/release/usage.txt \
-      --sdk /path/to/android-sdk
+## Optional listing tools
 
-The prepared-signing helper selects the candidate and signed output paths
-automatically. It checks the prepared source/input hashes and unsigned APK,
-then delegates a private snapshot to the existing interactive signing helper:
+The listing files live under `fastlane/metadata/android/en-US/`. See the
+[screenshot guide](screenshots/README.md) for the synthetic library.
+The optional Fastlane interface uses Ruby 3.4 and Bundler 4.0.3 with the
+versions and checksums in `Gemfile.lock`.
 
-    ./tools/sign-prepared-release.sh --sdk /path/to/android-sdk \
-      --keystore /path/outside/checkout/release.p12 --alias release \
-      --cert-sha256 TRUSTED_CERTIFICATE_SHA256
-
-Signing still requires an authorized external key and a real interactive terminal.
-Passwords are prompted by the SDK and are never supplied or captured by this
-pipeline. The low-level tools/sign-release-apk.sh remains available for explicit
-input/output paths. Keys stay outside the checkout and release output folders.
-
-After signing, package the default candidate/signed APK with:
-
-    ./tools/package-release.sh --sdk /path/to/android-sdk \
-      --cert-sha256 TRUSTED_CERTIFICATE_SHA256
-
-Use --candidate, --apk and --output to select existing/custom paths instead.
-Packaging checks the trusted certificate, v2/v3 signatures and exact
-unsigned/signed payload equality. It creates a new output directory and retains
-an INCOMPLETE marker if verification fails.
-
-The packet contains PlainPodDroid-<versionName>.apk, SHA256SUMS, source/toolchain/
-certificate provenance, notes, licenses and an exact-commit F-Droid build recipe.
-Use the candidate's same clean source checkout. Preparation, interactive signing
-and publication are separate operations.
-
-## Fastlane and F-Droid metadata
-
-The optional Fastlane command interface requires Ruby 3.4 and Bundler 4.0.3.
-Fastlane 2.241.1 and its tooling dependencies are checksum-locked in Gemfile.lock;
-they are not Android application dependencies. Install the locked graph locally:
-
-    bundle config set --local path vendor/bundle
-    BUNDLE_FROZEN=true bundle install
-    bundle exec fastlane android metadata
-    bundle exec fastlane android paths
-    bundle exec fastlane android prepare sdk:/path/to/android-sdk offline:true
-    bundle exec fastlane android sign sdk:/path/to/android-sdk \
-      keystore:/path/outside/checkout/release.p12 alias:release \
-      cert_sha256:TRUSTED_CERTIFICATE_SHA256
-    bundle exec fastlane android package sdk:/path/to/android-sdk \
-      cert_sha256:TRUSTED_CERTIFICATE_SHA256
-
-Fastlane uses the same automatic directories. release_root: overrides their root;
-candidate:, apk: and output: select custom paths for the relevant stages. The
-existing sign lane's explicit input:/output: interface is also retained.
-screenshots prepares a synthetic debug emulator using
-an explicit serial; see [screenshot instructions](screenshots/README.md).
-The lanes perform local work and do not include a store-upload action. Usage
-telemetry and the lane update check are disabled.
-
-Fastlane/F-Droid share fastlane/metadata/android/en-US/ for descriptions, icon,
-screenshots and version-code changelogs. The F-Droid metadata draft is
-distribution/fdroid/io.github.jnesew.plainpoddroid.yml; preparation of a signed
-packet generates a recipe with the exact source commit and real signing-key
-fingerprint. A draft is not an F-Droid listing or approval. Developer-signature
-distribution requires F-Droid's independent reproducibility verification; the
-local pipeline does not establish that result.
-
-References: [F-Droid listing assets](https://f-droid.org/docs/All_About_Descriptions_Graphics_and_Screenshots/),
-[F-Droid build metadata](https://f-droid.org/en/docs/Build_Metadata_Reference/),
-[F-Droid reproducible builds](https://f-droid.org/docs/Reproducible_Builds/),
-[Fastlane](https://docs.fastlane.tools/).
+```sh
+bundle config set --local path vendor/bundle
+BUNDLE_FROZEN=true bundle install
+bundle exec fastlane android metadata
+```

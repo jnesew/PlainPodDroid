@@ -41,38 +41,38 @@ public final class PlaybackQueueStatusReaderTest {
     }
     @Test public void excludesCurrentWhereverQueuedAndUsesTheRemainingHead() throws Exception {
         entries.add(entry(B,0,true)); entries.add(entry(A,1,true));
-        var result = reader.read(A,false);
-        assertEquals(1,result.remaining()); assertEquals("Next",result.nextTitle()); assertEquals(STREAM,result.availability());
+        var result = reader.read(A);
+        assertEquals("Next",result.nextTitle()); assertEquals(STREAM,result.availability());
         assertEquals(2,entries.size());
     }
     @Test public void offlineOverridesDownloadFirstAndRejectsAbsentPartialInvalidFiles() throws Exception {
         entries.add(entry(B,0,true)); offline = true; downloadFirst = true;
         for (var state : List.of(DownloadLookup.State.ABSENT, DownloadLookup.State.PARTIAL, DownloadLookup.State.INVALID)) {
-            files.put(B,state); var result = reader.read(A,true);
-            assertEquals(OFFLINE_BLOCKED,result.availability()); assertFalse(result.preparing());
+            files.put(B,state); var result = reader.read(A);
+            assertEquals(OFFLINE_BLOCKED,result.availability());
         }
-        files.put(B,DownloadLookup.State.COMPLETE); assertEquals(DOWNLOADED,reader.read(A,false).availability());
+        files.put(B,DownloadLookup.State.COMPLETE); assertEquals(DOWNLOADED,reader.read(A).availability());
     }
-    @Test public void preparationStatusOnlyDescribesABufferingMissingCurrentDownload() throws Exception {
+    @Test public void downloadFirstChangesMissingHeadAvailability() throws Exception {
         entries.add(entry(B,0,true)); downloadFirst = true;
-        assertEquals(DOWNLOAD_FIRST,reader.read(A,true).availability()); assertTrue(reader.read(A,true).preparing());
-        assertFalse(reader.read(A,false).preparing()); assertFalse(reader.read("",true).preparing());
-        files.put(A,DownloadLookup.State.COMPLETE); assertFalse(reader.read(A,true).preparing());
-        downloadFirst = false; files.clear(); assertEquals(STREAM,reader.read(A,true).availability());
-        assertFalse(reader.read(A,true).preparing());
+        assertEquals(DOWNLOAD_FIRST,reader.read(A).availability());
+
+        files.put(A,DownloadLookup.State.COMPLETE);
+        downloadFirst = false; files.clear(); assertEquals(STREAM,reader.read(A).availability());
+
     }
     @Test public void archivedEpisodeNeedsADownloadEvenOnline() throws Exception {
         entries.add(entry(B,0,false)); downloadFirst = true;
-        assertEquals(UNAVAILABLE,reader.read(A,false).availability());
-        files.put(B,DownloadLookup.State.COMPLETE); assertEquals(DOWNLOADED,reader.read(A,false).availability());
+        assertEquals(UNAVAILABLE,reader.read(A).availability());
+        files.put(B,DownloadLookup.State.COMPLETE); assertEquals(DOWNLOADED,reader.read(A).availability());
     }
     @Test public void emptyAndCurrentOnlyQueuesHaveNoRemainingHead() throws Exception {
-        assertEquals(EMPTY,reader.read(A,false).availability()); entries.add(entry(A,0,true));
-        assertEquals(0,reader.read(A,false).remaining()); assertEquals(EMPTY,reader.read(A,false).availability());
-        assertEquals(1,reader.read("",false).remaining());
+        assertEquals(EMPTY,reader.read(A).availability()); entries.add(entry(A,0,true));
+        assertEquals(EMPTY,reader.read(A).availability());
+        assertNotEquals(EMPTY, reader.read("").availability());
     }
     @Test public void unreadableDownloadIsNotAdvertisedAsReady() {
         entries.add(entry(B,0,true)); storageError = true;
-        assertThrows(IOException.class,()->reader.read(A,false));
+        assertThrows(IOException.class,()->reader.read(A));
     }
 }

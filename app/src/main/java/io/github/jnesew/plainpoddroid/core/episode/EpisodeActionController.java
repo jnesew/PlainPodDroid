@@ -1,5 +1,7 @@
 package io.github.jnesew.plainpoddroid.core.episode;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -90,7 +92,7 @@ public final class EpisodeActionController implements AutoCloseable {
         }
     }
 
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     private final EpisodeActionStore store;
     private final Executor workerExecutor;

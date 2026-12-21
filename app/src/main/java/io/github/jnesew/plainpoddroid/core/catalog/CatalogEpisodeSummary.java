@@ -1,12 +1,14 @@
 package io.github.jnesew.plainpoddroid.core.catalog;
 
+import io.github.jnesew.plainpoddroid.core.catalog.EpisodeIdentity;
+
 import io.github.jnesew.plainpoddroid.core.security.SecurityLimits;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
 
 public final class CatalogEpisodeSummary {
-    private static final Pattern MEDIA_ID = Pattern.compile("episode-[0-9a-f]{64}");
+    private static final Pattern MEDIA_ID = EpisodeIdentity.PATTERN;
 
     private final String published;
     private final PodcastContext podcast;

@@ -21,6 +21,18 @@ public final class ManualDownloadRunnerTest {
         assertFalse(runner(queue,downloads,()->false).run(()->false));
         assertEquals(List.of(id('b'),id('a'),id('b')),downloads.attempted);
     }
+    @Test public void waitingPlaybackYieldsOnlyBetweenManualFiles() throws Exception {
+        Queue queue = new Queue();
+        queue.enqueueManualDownload(id('a'));
+        queue.enqueueManualDownload(id('b'));
+        Downloads downloads = new Downloads();
+        var runner = runner(queue, downloads, () -> false);
+        assertTrue(runner.run(() -> false, () -> !downloads.attempted.isEmpty()));
+        assertEquals(List.of(id('a')), downloads.attempted);
+        assertFalse(runner.run(() -> false));
+        assertEquals(List.of(id('a'), id('b')), downloads.attempted);
+    }
+
     @Test public void jobStopPreservesWorkAndNextRunRecoversInterruptedAttempt()throws Exception{
         Queue queue=new Queue();queue.enqueueManualDownload(id('a'));
         var interrupted=queue.claimManualDownload();AtomicBoolean stopped=new AtomicBoolean();
