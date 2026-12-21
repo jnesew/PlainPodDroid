@@ -31,6 +31,19 @@ release; it does not declare it stable. Promotion removes the suffix and still
 requires a higher Android code. If the intended stable target changes, start
 that target's candidate sequence at `-rc.1`.
 
+### Preview channels
+
+A stable-numbered APK can first be distributed as a GitHub prerelease. Moving
+the same release to stable keeps its tag, version code and exact APK bytes.
+An APK named `X.Y.Z-rc.N` needs a new build and code to become `X.Y.Z`.
+
+The [Obtainium helper](BUILDING.md#obtainium-bundles) changes source metadata
+only with an explicit `--bump`. Choose `patch`, `minor` or `major` for a stable
+target. Append `-rc` to start at `-rc.1`, use `rc` to advance the current
+candidate or `promote` to remove its suffix. Each choice increments the
+highest local or published version code. Replace the draft text in the changelog,
+listing and release notes before preparing a build.
+
 ## Android update codes
 
 Every newly distributed APK with changed contents needs a higher `versionCode`

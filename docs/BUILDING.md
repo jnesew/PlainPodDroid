@@ -201,6 +201,41 @@ and verification of the signed APK against the candidate
 The generated F-Droid recipe is a draft. Reproducibility requires independent
 verification.
 
+### Obtainium bundles
+
+[The bundle helper](../tools/prepare-obtainium-release.sh) runs the existing
+release gates and stages local files under the ignored `dist/` directory.
+Use Python 3.11+ and a clean commit. With the Gradle wrapper, SDK and dependencies
+already cached, check the unsigned workflow offline with
+
+```sh
+./tools/prepare-obtainium-release.sh --development --check
+```
+
+Omit `--check` to build. Development mode runs Gradle offline and needs no signing
+files or GitHub access. Signed modes and version updates require an authenticated
+GitHub CLI with `gh api --paginate --slurp` support for read-only history checks.
+The helper never pushes, tags or publishes.
+
+| Mode | Output under `dist/` | Purpose |
+| --- | --- | --- |
+| `--development` | `development-v<version>-<commit12>/` | Unsigned build for inspection |
+| `--candidate` | `candidate-v<version>/` | Signed APK for device tests before tagging |
+| Default | `obtainium-v<version>/` | Verified assets for the exact local and remote tag on the main branch |
+
+Each directory contains one APK, its `.sha256` file, `release-notes.md`,
+`changelog-en-US.txt` and `release.json`. The manifest records checks and hashes.
+Signed assets retain the `PlainPodDroid-<version>.apk` filename expected by both
+update profiles. Promotion reuses the tested bytes for the same source tree
+and verifies them against a fresh unsigned build. Existing conflicting bundles
+stop preparation.
+
+An `-rc.N` version always targets a prerelease. A stable-numbered hybrid build
+also defaults to a GitHub prerelease for update testing. Use `--stable` for direct
+stable staging or `--prerelease` for an explicit preview. See
+[versioning](VERSIONING.md) for the distinction between changing a version
+and changing its distribution channel.
+
 ## Developing a fork
 
 For a local patch or a contribution, keep the existing identifiers and use
@@ -224,7 +259,10 @@ For an independently distributed app, review these items before sharing an APK.
    recipe filename and contents, and both update profiles in
    [distribution](../distribution). Check the repository URL, APK filename
    filters and encoded install link in the README. Update the expected values
-   in [the metadata validator](../tools/verify-metadata.py).
+   in [the metadata validator](../tools/verify-metadata.py). Set the repository
+   and APK prefix in [the bundle helper](../tools/prepare_obtainium_release.py).
+   Signed modes require an existing published APK for identity and version checks.
+   For a fork’s first release, use the separate build and signing tools above.
 5. Track [version codes](VERSIONING.md) for the fork’s application ID.
    Run the checks below and test installation alongside PPodcast and an
    in-place update from an earlier build of the fork.

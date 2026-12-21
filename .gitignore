@@ -35,6 +35,7 @@ keystore.properties
 signing.local.properties
 
 # Generated artifacts
+/dist/
 *.apk
 *.aab
 *.idsig
