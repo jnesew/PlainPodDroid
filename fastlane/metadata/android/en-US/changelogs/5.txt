@@ -1,0 +1,1 @@
+Scheduled refreshes and automatic downloads now stay on the network Android selected. Changing a podcast login stops requests from retrying with the old login. Playback progress and queue updates are more reliable when switching episodes. Bulk actions apply only to the episodes you confirmed, even if new episodes arrive during a refresh.

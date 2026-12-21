@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1 — 2026-12-21
+
+- Scheduled refreshes and automatic downloads use the network Android assigns
+  to the job. Work stops if that network disappears or no longer meets the
+  download settings.
+- Changing a saved podcast login invalidates pending requests that used the
+  previous login. Editing a feed address clears the login draft.
+- Fixed timing issues affecting playback progress, queue updates and bulk
+  actions. Improved how the app finds pending downloads.
+- Added Obtainium release bundles and preview support. Android version code 5
+  requires hybrid APK signing for Android API 37 and later. Older supported
+  devices continue to use the original signing identity.
+
+See the [1.0.1 release notes](docs/release-notes/1.0.1.md).
+
 ## 1.0.0 — 2026-11-16
 
 First stable version of PPodcast, a focused audio podcast player for Android 10
