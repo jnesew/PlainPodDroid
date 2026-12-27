@@ -5,6 +5,22 @@ persistent filesystem. This file is the single source of agent workflow,
 recovery and authorization rules; task notes and historical records do not
 grant additional authority. Direct user instructions take precedence.
 
+## PlainApps handbook
+
+Before editing, read the [PlainApps handbook](https://github.com/jnesew/plainapps_meta)
+README and the relevant guide. Look for a sibling checkout at `../PApps_Meta/`
+or `../plainapps_meta/` first, then use the public links in
+[Contributing](CONTRIBUTING.md#plainapps-guidance). If neither source is
+accessible, mention the gap and continue with this repository's instructions.
+
+- UI and features — `docs/development.md`. Check for duplicate feedback during design, implementation and review.
+- SDK, permissions and networking — `docs/android.md`.
+- Version updates — `docs/releases.md`. Check release notes, changelog and listing consistency.
+- Cross-app decisions — `docs/projects.md`.
+
+These paths are relative to the handbook root. This repository's requirements
+take precedence over shared defaults. Flag conflicts for review.
+
 ## Start and resume locally
 
 1. Inspect `git status --short --branch`, the current diff and recent commits.

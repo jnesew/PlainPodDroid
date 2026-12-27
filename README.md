@@ -93,6 +93,8 @@ For security concerns, see [Security reporting](SECURITY.md).
 The debug app installs alongside PPodcast and uses a separate library.
 For independent distribution, see [Developing a fork](docs/BUILDING.md#developing-a-fork).
 
+[Contributing](CONTRIBUTING.md) · [PlainApps handbook](https://github.com/jnesew/plainapps_meta)
+
 ## License
 
 PPodcast’s original code is available under the [MIT license](LICENSE).
