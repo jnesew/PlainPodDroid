@@ -43,8 +43,8 @@ All runtime modules below declare Apache License 2.0, reproduced in
 - `androidx.startup:startup-runtime:1.2.0` — Android Open Source Project and AndroidX contributors. [Project](https://developer.android.com/jetpack/androidx).
 - `androidx.tracing:tracing:1.0.0` — Android Open Source Project and AndroidX contributors. [Project](https://developer.android.com/jetpack/androidx).
 - `androidx.versionedparcelable:versionedparcelable:1.1.1` — Android Open Source Project and AndroidX contributors. [Project](https://developer.android.com/jetpack/androidx).
-- `com.google.guava:failureaccess:1.0.2` — The Guava Authors. [Project](https://github.com/google/guava).
-- `com.google.guava:guava:33.3.1-android` — The Guava Authors. [Project](https://github.com/google/guava).
+- `com.google.guava:failureaccess:1.0.3` — The Guava Authors. [Project](https://github.com/google/guava).
+- `com.google.guava:guava:33.7.2-android` — The Guava Authors. [Project](https://github.com/google/guava).
 - `com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava` — The Guava Authors. [Project](https://github.com/google/guava).
 - `com.squareup.okhttp3:okhttp-android:5.5.1` — OkHttp contributors. [Project](https://square.github.io/okhttp/).
 - `com.squareup.okhttp3:okhttp:5.5.1` — OkHttp contributors. [Project](https://square.github.io/okhttp/).
@@ -58,6 +58,7 @@ All runtime modules below declare Apache License 2.0, reproduced in
 - `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3` — JetBrains s.r.o. and kotlinx.coroutines contributors. [Project](https://github.com/Kotlin/kotlinx.coroutines).
 - `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3` — JetBrains s.r.o. and kotlinx.coroutines contributors. [Project](https://github.com/Kotlin/kotlinx.coroutines).
 - `org.jetbrains:annotations:23.0.0` — JetBrains s.r.o. and contributors. [Project](https://github.com/JetBrains/java-annotations).
+- `org.jspecify:jspecify:1.0.1` — The JSpecify Authors. [Project](https://jspecify.dev/).
 
 ## License source and retained notices
 

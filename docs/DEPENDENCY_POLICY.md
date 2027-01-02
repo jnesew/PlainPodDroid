@@ -19,6 +19,7 @@ Every runtime dependency is executable attack surface and a supply-chain relatio
 | AndroidX Media3 OkHttp datasource | 1.11.0 | Route streaming through the same network policy | Prevents Media3 from bypassing URL/DNS restrictions |
 | OkHttp | 5.5.1 | TLS HTTP client and policy DNS hook | Prevents a fragile custom HTTP/TLS stack and closes DNS-validation TOCTOU |
 | Okio (existing transitive module, constrained) | 3.18.2 | Bounded I/O used by OkHttp | Pins the Base64 compatibility repair over the client’s default 3.18.1 |
+| Guava (existing transitive module, constrained) | 33.7.2-android | Media3 collections and futures | Fixes [CVE-2026-102554](https://github.com/advisories/GHSA-xxph-c9ww-hj94) and selects failureaccess 1.0.3 and JSpecify 1.0.1 nullness annotations |
 | JUnit | 4.13.2, test only | Deterministic JVM tests | No production attack surface |
 
 All Media3 modules use the same version. No dynamic versions, version ranges, snapshots, alphas, betas, release candidates, local Maven repositories, JitPack, or arbitrary repository URLs are allowed.

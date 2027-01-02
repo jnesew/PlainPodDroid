@@ -138,6 +138,9 @@ dependencies {
     implementation "com.squareup.okhttp3:okhttp:${okHttpVersion}"
 
     constraints {
+        implementation('com.google.guava:guava:33.7.2-android') {
+            because 'Use the patched Android collections implementation for CVE-2026-102554'
+        }
         implementation('com.squareup.okio:okio:3.18.2') {
             because 'Retain the Base64 binary-compatibility repair after the OkHttp security update'
         }

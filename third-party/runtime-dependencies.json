@@ -162,13 +162,13 @@
     "attribution": "Android Open Source Project and AndroidX contributors"
   },
   {
-    "coordinate": "com.google.guava:failureaccess:1.0.2",
+    "coordinate": "com.google.guava:failureaccess:1.0.3",
     "license": "Apache-2.0",
     "project": "https://github.com/google/guava",
     "attribution": "The Guava Authors"
   },
   {
-    "coordinate": "com.google.guava:guava:33.3.1-android",
+    "coordinate": "com.google.guava:guava:33.7.2-android",
     "license": "Apache-2.0",
     "project": "https://github.com/google/guava",
     "attribution": "The Guava Authors"
@@ -250,5 +250,11 @@
     "license": "Apache-2.0",
     "project": "https://github.com/JetBrains/java-annotations",
     "attribution": "JetBrains s.r.o. and contributors"
+  },
+  {
+    "coordinate": "org.jspecify:jspecify:1.0.1",
+    "license": "Apache-2.0",
+    "project": "https://jspecify.dev/",
+    "attribution": "The JSpecify Authors"
   }
 ]
