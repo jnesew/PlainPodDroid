@@ -12,7 +12,7 @@ Every runtime dependency is executable attack surface and a supply-chain relatio
 | Component | Pinned version | Purpose | Why retained |
 |---|---:|---|---|
 | Android Gradle Plugin | 9.4.0 | Android build tooling | Stable API-37-capable toolchain; includes current R8 fixes |
-| Gradle wrapper | 9.6.0 | Reproducible build entry point | Required by AGP 9.4 and available for local/CI builds |
+| Gradle wrapper | 9.9.4 | Reproducible build entry point | Includes upstream security fixes and Guava 33.7.2-jre |
 | AndroidX Annotation | 1.10.0, compile only | API-contract annotations checked by lint | Selected by the approved OkHttp graph; the direct compile-only declaration adds no packaged code |
 | AndroidX Media3 ExoPlayer | 1.11.0 | Progressive audio playback | Avoids custom decoder/buffering/audio-focus lifecycle code |
 | AndroidX Media3 Session | 1.11.0 | Background/system media integration | Correct media service, notification, and controller lifecycle |
@@ -62,6 +62,11 @@ merger adds an app-signature permission for dynamically registered,
 non-exported receivers; it does not add an exported receiver.
 
 ## Build repositories
+
+The settings script pins security updates for the Android Gradle plugin and
+lint separately from the Android runtime. The app has Java sources, so it
+gets the Kotlin standard library from its runtime dependencies. Revisit
+`kotlin.stdlib.default.dependency` before adding Kotlin source code.
 
 Only `google()`, `mavenCentral()`, and `gradlePluginPortal()` in plugin management are allowed. Project-level repositories are rejected with `RepositoriesMode.FAIL_ON_PROJECT_REPOS`.
 

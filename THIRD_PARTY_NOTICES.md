@@ -76,7 +76,7 @@ read in About → Third-party licenses without a network connection.
 
 ## Build and test tools
 
-The checked-in Gradle wrapper is from Gradle 9.6.0, licensed under Apache 2.0.
+The checked-in Gradle wrapper is from Gradle 9.9.4, licensed under Apache 2.0.
 Gradle and Android Gradle Plugin 9.4.0 are build tools; their distributions and
 transitive build dependencies are not part of the application APK. Their own
 license/notice files remain authoritative.

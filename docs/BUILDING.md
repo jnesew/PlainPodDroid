@@ -26,7 +26,7 @@ bootstrap helper can provision the pinned Android tools when needed:
 
 The script is idempotent and keeps downloads outside the repository in the
 `plainpoddroid-toolchains` directory beside the checkout. It downloads only the pinned
-Gradle 9.6.0 distribution and Android Platform 37.0, Build Tools 36.0.0, and
+Gradle 9.9.4 distribution and Android Platform 37.0, Build Tools 36.0.0, and
 Platform Tools 37.0.1 archives. Android archives are checked against both the
 officially published SHA-1 during the initial trust bootstrap and their
 recorded SHA-256 identity on every subsequent run; Gradle is checked against
@@ -43,10 +43,10 @@ checksums needed to recreate them.
 
 ## Wrapper integrity
 
-The committed Gradle 9.6.0 wrapper is pinned to the official distribution checksum:
+The committed Gradle 9.9.4 wrapper is pinned to the official distribution checksum:
 
-- `gradle-9.6.0-bin.zip`: `bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01`
-- `gradle-wrapper.jar`: `497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7`
+- `gradle-9.9.4-bin.zip`: `b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b`
+- `gradle-wrapper.jar`: `621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8`
 
 The hashes are published at `https://services.gradle.org/distributions/`.
 

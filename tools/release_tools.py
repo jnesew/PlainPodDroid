@@ -450,7 +450,7 @@ def prepare(args):
     provenance = {"schema": 1, "state": "unsigned-candidate", "source_commit": commit,
                   "tag": f"v{name}", "prerelease": "-rc." in name, "apk": report,
                   "built_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                  "toolchain": {"jdk": 17, "gradle": "9.6.0", "agp": "9.4.0",
+                  "toolchain": {"jdk": 17, "gradle": "9.9.4", "agp": "9.4.0",
                                 "compile_sdk": 37, "build_tools": BUILD_TOOLS},
                   "input_hashes": {p: digest(ROOT / p) for p in (
                       "gradle/verification-metadata.xml", "app/gradle.lockfile",
